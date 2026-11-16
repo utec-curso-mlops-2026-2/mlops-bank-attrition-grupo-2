@@ -1,0 +1,259 @@
+# UTEC Bank - Predicción de fuga de clientes (MLOps de punta a punta)
+
+[![CI](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/ci.yml)
+[![Train](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/train.yml/badge.svg)](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/train.yml)
+[![CD](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/cd.yml/badge.svg?branch=master)](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/cd.yml)
+![Python](https://img.shields.io/badge/python-3.12-blue)
+![Coverage](https://img.shields.io/badge/coverage-97%25-brightgreen)
+
+> Reemplazar `<REPO>` por el nombre del repositorio en la organización del curso.
+
+Trabajo Integrador del curso **MLOps - UTEC Posgrado**. Modelo que predice qué clientes del
+segmento personas de UTEC Bank tienen mayor probabilidad de **fugar en los próximos 6 meses**,
+desplegado con inferencia **batch programada** (campañas mensuales de retención) e inferencia
+**online** (contact center), con trazabilidad completa en MLflow, CI/CD en GitHub Actions,
+infraestructura como código en AWS y monitoreo de drift.
+
+| Documento | Contenido |
+|---|---|
+| [`docs/informe/informe_tecnico.md`](docs/informe/informe_tecnico.md) | Informe técnico (9 secciones, exportar a PDF) |
+| [`docs/architecture/architecture.md`](docs/architecture/architecture.md) | Diagrama de arquitectura y secuencias |
+| [`docs/monitoring/PLAN_MONITOREO.md`](docs/monitoring/PLAN_MONITOREO.md) | Data drift, simulación y plan de model/concept drift |
+| [`docs/infra/DEPLOY.md`](docs/infra/DEPLOY.md) / [`SECURITY.md`](docs/infra/SECURITY.md) | Runbook de despliegue AWS, costos, seguridad |
+| [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Contrato del CLI, variables de entorno, diseño del paquete |
+| [`docs/demo/GUION_DEMO.md`](docs/demo/GUION_DEMO.md) | Guion de la demo (20 min) |
+| [`docs/EVIDENCIAS.md`](docs/EVIDENCIAS.md) / [`docs/AUTOEVALUACION.md`](docs/AUTOEVALUACION.md) | Checklist de evidencias por criterio y autoevaluación |
+| [`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md) / [`CONTRIBUTING.md`](CONTRIBUTING.md) | Creación del repo, gitflow, protección de ramas, reparto de PRs |
+
+---
+
+## 1. Problema
+
+La tasa de fuga del segmento personas aumentó en el último año (15.5 % de los clientes de la
+base histórica fugó en los 6 meses siguientes). El negocio consume el modelo de dos formas:
+
+- **Campañas mensuales (batch):** el día 1 de cada mes el área de retención recibe en S3 la lista
+  de clientes ordenada por probabilidad de fuga, con decil, segmento de riesgo, oferta sugerida y
+  versión del modelo.
+- **Atención en canales (online):** el sistema del asesor consulta en tiempo real la probabilidad
+  de fuga de un cliente para decidir si ofrecerle una propuesta de retención.
+
+**Resultados (test, modelo `lightgbm_optuna`, `bank-attrition@champion`):**
+
+| AUC | Gini | KS | Lift top 10 % | Captura top 10 % | Captura top 20 % |
+|---|---|---|---|---|---|
+| **0.842** | 0.683 | 0.516 | 4.05 | **40.5 %** | **60.4 %** |
+
+Contactando al 20 % de clientes con mayor score se alcanza el 60 % de las fugas (3 veces más
+eficiente que al azar). Detalle y comparación de 5 modelos en el [informe](docs/informe/informe_tecnico.md#4-modelado).
+
+## 2. Arquitectura
+
+```mermaid
+flowchart LR
+    DEV["feature/*"] -->|PR| CI["GitHub Actions CI<br/>ruff + pytest + cfn-lint"]
+    CI -->|merge master| CD["CD: ECR + CloudFormation<br/>+ smoke test"]
+    DISP["dispatch / cron"] --> TR["train.yml"]
+    TR -->|runs, métricas, artefactos| MLF["MLflow Tracking<br/>(EC2 + S3)"]
+    TR -->|"@challenger -> @champion"| REG["MLflow Model Registry"]
+    RAW[("S3 raw/yyyymm")] --> TR
+    SCH["EventBridge Scheduler<br/>día 1, 06:00 Lima"] --> ECS["ECS Fargate<br/>score-batch + drift"]
+    CD --> ECS
+    CD --> LMB
+    RAW --> ECS
+    REG -->|"models:/bank-attrition@champion"| ECS
+    ECS --> OUT[("S3 scores/ + monitoring/")]
+    ECS -->|max_psi| CW["CloudWatch alarmas"] --> SNS["SNS email"]
+    APIGW["API Gateway HTTP API"] --> LMB["Lambda (contenedor)<br/>FastAPI, canary"]
+    REG -->|"@champion"| LMB
+    FS["SageMaker Feature Store<br/>(opcional)"] -.-> TR
+```
+
+Diagrama completo (GitHub, MLflow, S3, Feature Store, ECR, ECS, Lambda, CloudWatch/SNS,
+Budgets, disparadores PR/merge/schedule) y diagramas de secuencia en
+[`docs/architecture/architecture.md`](docs/architecture/architecture.md).
+
+## 3. Requisitos y configuración
+
+| Herramienta | Versión | Uso |
+|---|---|---|
+| Python | 3.12 (>= 3.11) | paquete `attrition` |
+| [uv](https://docs.astral.sh/uv/) o pip | - | entorno virtual |
+| Docker + Compose | 24+ | imágenes y entorno local sin AWS (opcional) |
+| AWS CLI v2 + cuenta AWS personal | - | despliegue (opcional para correr local) |
+
+```bash
+git clone https://github.com/utec-curso-mlops-2026-2/<REPO>.git && cd <REPO>
+uv venv --python 3.12 .venv && source .venv/bin/activate
+uv pip install -e ".[dev]"            # o: make setup   (pip clásico)
+cp .env.example .env                   # variables locales (nunca se versiona)
+```
+
+**Datos** (no se versionan): descargar de Kaggle *Bank Attrition Detection* y copiar a
+`data/raw/202408/` (`train_clientes_sample.csv`, `train_requerimientos_sample.csv`,
+`oot_clientes_sample.csv`, `oot_requerimientos_sample.csv`, `diccionario_datos.xlsx`).
+
+**Configuración:** todos los parámetros (rutas, semillas, hiperparámetros, umbrales de
+compuerta, PSI, segmentos, ofertas) están en [`config/config.yaml`](config/config.yaml). Las
+variables de entorno sobreescriben lo necesario por entorno:
+
+| Variable | Sobreescribe | Ejemplo |
+|---|---|---|
+| `ATTRITION_CONFIG` | ruta del YAML | `/app/config/config.yaml` |
+| `MLFLOW_TRACKING_URI` (+ `MLFLOW_TRACKING_USERNAME/PASSWORD`) | `mlflow.tracking_uri` | `http://<eip>:5000` |
+| `DATA_SOURCE` / `SCORING_OUTPUT` / `DATA_BUCKET` | origen de datos / destino de salidas | `s3` / `s3` / `utec-bank-attrition-data-...` |
+| `MODEL_NAME` / `MODEL_ALIAS` | modelo y alias que cargan batch y API | `bank-attrition` / `champion` |
+| `CLOUDWATCH_METRICS_ENABLED` / `CLOUDWATCH_NAMESPACE` | publicación de métricas de drift | `true` / `UTEC/BankAttrition` |
+| `FEATURE_STORE_ENABLED` / `FEATURE_GROUP_NAME` / `FEATURE_STORE_ROLE_ARN` | SageMaker Feature Store | `true` / ... |
+| `AWS_REGION`, `LOG_LEVEL`, `TRAIN_PERIOD` | región, logs, periodo de train | `us-east-1`, `INFO`, `202408` |
+
+Lista completa en [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#variables-de-entorno).
+
+## 4. Cómo ejecutar cada pipeline
+
+### 4.1 Local (sin AWS; MLflow en `sqlite:///mlflow.db`)
+
+```bash
+make lint test                                     # ruff + shellcheck, pytest (96 tests, 97 % cobertura)
+attrition train --tune                             # 4 modelos + Optuna, registro @challenger y promoción @champion
+attrition promote                                  # re-evaluar challenger vs champion (compuerta)
+attrition score-batch --period 202408              # scores + drift -> outputs/scores, outputs/monitoring
+attrition drift --period 202408                    # solo el reporte de drift (PSI)
+attrition simulate-drift -p 202408 -s all          # simulación de data/concept drift (bonus B3)
+attrition serve --port 8000                        # API local; luego ./examples/invoke.sh
+mlflow ui --backend-store-uri sqlite:///mlflow.db  # UI en http://localhost:5000
+```
+
+Entorno local con contenedores (S3 compatible + MLflow server + API, mismo código que AWS):
+
+```bash
+make compose-up                                    # SeaweedFS :8333, MLflow :5000, API :8080
+MLFLOW_TRACKING_URI=http://localhost:5000 attrition train
+make compose-batch PERIOD=202408                   # contenedor batch (ver docs/demo/GUION_DEMO.md)
+```
+
+### 4.2 AWS (resumen; runbook completo en [`docs/infra/DEPLOY.md`](docs/infra/DEPLOY.md))
+
+| Pipeline | Cómo se ejecuta | Resultado |
+|---|---|---|
+| Infraestructura | `make deploy-base deploy-mlflow` (una vez; parámetros en `infra/parameters/*.json`, a partir de los `*.example.json`) | Bucket S3, ECR, SNS, Budget, rol OIDC, MLflow server |
+| Datos | `DATA_BUCKET=<bucket> attrition upload-raw --period 202408` | `s3://<bucket>/raw/202408/` |
+| CI | Abrir un PR hacia `develop` o `master` | `ci.yml`: lint + tests + IaC lint + docker build (check `ci-ok`) |
+| Entrenamiento | Actions > **Train** > *Run workflow* (`period`, `run_optuna`, `promote`) o cron mensual (`RETRAIN_ENABLED=true`) | Runs en MLflow, versión `@challenger`, promoción `@champion` si pasa la compuerta |
+| CD | Merge a `master` (o *Run workflow*) | Imágenes en ECR (tag = SHA), stacks `batch` y `online`, smoke test |
+| Batch | Automático: EventBridge Scheduler día 1 06:00 (America/Lima). Manual: comando `RunTaskCommand` (output del stack batch) | `s3://<bucket>/scores/<yyyymm>/`, `monitoring/<yyyymm>/`, logs en CloudWatch |
+| Online | API Gateway -> Lambda (URL = output `ApiUrl`) | `/health`, `/model-info`, `/predict` |
+| Apagar | `make teardown` (conserva base y datos) | Sin costo de cómputo |
+
+## 5. Cómo invocar el endpoint
+
+```bash
+export API_URL=https://<api-id>.execute-api.us-east-1.amazonaws.com   # o http://localhost:8000
+curl -s "$API_URL/health"
+curl -s "$API_URL/model-info"
+curl -s -X POST "$API_URL/predict" -H "Content-Type: application/json" \
+     -H "X-Request-ID: demo-0001" --data-binary @examples/request.json
+# o: API_URL=$API_URL ./examples/invoke.sh   |   API_URL=$API_URL ./scripts/smoke_test.sh
+```
+
+**Request** ([`examples/request.json`](examples/request.json), resumido): datos del cliente
+(mismas columnas que `oot_clientes_sample.csv`) y, opcionalmente, sus requerimientos.
+
+```json
+{
+  "cliente": {
+    "ID_CORRELATIVO": 31419, "CODMES": 202408, "FLG_BANCARIZADO": 0,
+    "RANG_INGRESO": "Rang_ingreso_04", "FLAG_LIMA_PROVINCIA": "Lima", "EDAD": 28.0,
+    "ANTIGUEDAD": 3.0, "RANG_SDO_PASIVO_MENOS0": "Cero", "FLG_NOMINA": 0,
+    "RANG_NRO_PRODUCTOS_MENOS0": "Rango_02",
+    "SDO_ACTIVO_MENOS0": 0, "...": "... series _MENOS0.._MENOS5 de SDO_ACTIVO, FLG_SEGURO, NRO_ACCES_CANAL1/2/3, NRO_ENTID_SSFF, FLG_SDO_OTSSFF"
+  },
+  "requerimientos": [
+    {"ID_CORRELATIVO": 31419, "TIPO_REQUERIMIENTO2": "Reclamo", "DICTAMEN": "NO PROCEDE",
+     "CODMES": 202404, "PRODUCTO_SERVICIO_2": "Producto 21", "SUBMOTIVO_2": "Submotivo 40"}
+  ]
+}
+```
+
+**Response 200** (obtenida con el modelo champion v3):
+
+```json
+{
+  "id_cliente": 31419,
+  "probabilidad_fuga": 0.491248,
+  "segmento_riesgo": "alto",
+  "oferta_retencion_sugerida": "Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos",
+  "regla_oferta": "atencion_preferente",
+  "version_modelo": "3",
+  "model_alias": "champion",
+  "request_id": "demo-0001"
+}
+```
+
+**Errores:** entrada inválida -> `422` con la lista de campos y motivos, p.ej.
+`{"detail": "Entrada invalida", "errors": [{"loc": ["body","cliente","EDAD"], "msg": "Input should be greater than or equal to 18", ...}]}`;
+modelo no disponible -> `503`. `GET /model-info` devuelve nombre, alias, versión, `run_id` y
+número de features del modelo cargado.
+
+## 6. Estructura del repositorio
+
+```
+.
+├── .github/
+│   ├── workflows/            # ci.yml (PR), train.yml (dispatch/cron), cd.yml (merge a master)
+│   ├── actions/              # composite action setup-python-project
+│   ├── CODEOWNERS, pull_request_template.md, dependabot.yml, ISSUE_TEMPLATE/
+├── config/config.yaml        # parámetros del pipeline (sin valores sensibles)
+├── docker/                   # batch.Dockerfile (ECS), online.Dockerfile (Lambda), mlflow.Dockerfile (local)
+├── docker-compose.yml        # entorno local: S3 compatible + MLflow + API (+ batch)
+├── docs/                     # informe, arquitectura, monitoreo, demo, infra, evidencias
+├── examples/                 # request.json, response.json, invoke.sh
+├── infra/
+│   ├── cloudformation/       # base, mlflow, batch, online, sagemaker-feature-store
+│   └── parameters/           # *.example.json (los *.json reales están en .gitignore)
+├── notebooks/                # solo exploración (opcional)
+├── scripts/                  # entrypoint batch, smoke test, upload, teardown, utilidades
+├── src/attrition/            # data, features, preprocessing, models, train, tuning, metrics,
+│   │                         # registry, batch, monitoring, simulation, feature_store, offers, cli
+│   └── serving/              # FastAPI app, schemas pydantic, handler Lambda (Mangum)
+├── tests/                    # pytest (unitarios + integración local sin AWS)
+├── Makefile, pyproject.toml, requirements.txt, requirements-dev.txt, conda.yaml
+├── CONTRIBUTING.md, CHANGELOG.md, .gitignore, .dockerignore, .env.example
+└── README.md
+```
+
+## 7. Mapeo de requerimientos (R1-R10)
+
+| Req. | Qué pide | Dónde está implementado |
+|---|---|---|
+| **R1** Git / GitHub | Repo desde plantilla, gitflow, PRs revisados, protección de ramas, `.gitignore` | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md), `.github/CODEOWNERS`, `.github/pull_request_template.md`, [`.gitignore`](.gitignore) (datos, modelos, venv, credenciales, `infra/parameters/*.json`) |
+| **R2** Pipeline de entrenamiento | Scripts modulares en `src/`, >= 3 modelos, selección explícita, scoring OOT, métricas de negocio, parámetros en config | `src/attrition/{data,features,preprocessing,models,train,metrics}.py`, `attrition train`, `config/config.yaml` (secciones `models`, `selection`, `evaluation`) |
+| R2-bonus Optuna | Runs anidados con mejora medida | `src/attrition/tuning.py`, `attrition train --tune` (CV AUC 0.8343 -> 0.8369; test +0.0026) |
+| **R3** Datos / Feature Store | S3 `raw/<yyyymm>/`, versión de datos en cada run, Feature Store opcional | `attrition upload-raw`, `src/attrition/data.py` (SHA-256 + `data_version` en MLflow), `src/attrition/feature_store.py`, `attrition publish-features`, `infra/cloudformation/sagemaker-feature-store.yaml` |
+| **R4** MLflow tracking | Servidor remoto, experimentos/runs, params, métricas train/test/OOT, artefactos, tags, autolog | `infra/cloudformation/mlflow.yaml`, `src/attrition/tracking.py`, `src/attrition/train.py` (ROC, KS, gain/lift, matriz de confusión, importancia, tags `git_commit`/`data_version`/autor) |
+| **R5** Modelos / Registry | Entorno + signature + input example, aliases champion/challenger, criterio de validación, carga por alias | `src/attrition/train.py` (`log_model`), `src/attrition/registry.py` (compuerta, `promote`, `load_model_by_alias`), `attrition promote` |
+| **R6** CI/CD | CI en PR con pytest, train por dispatch, CD a AWS en merge a master, secretos | [`.github/workflows/ci.yml`](.github/workflows/ci.yml), [`train.yml`](.github/workflows/train.yml), [`cd.yml`](.github/workflows/cd.yml), OIDC (`base.yaml`), `docs/infra/DEPLOY.md` §4 |
+| **R7** Batch en AWS | Lee S3, carga por alias, escribe id/prob/decil/segmento/fecha/versión, programado, logs | `src/attrition/batch.py`, `docker/batch.Dockerfile`, `scripts/batch_entrypoint.sh`, `infra/cloudformation/batch.yaml` (ECS Fargate + EventBridge Scheduler + CloudWatch Logs) |
+| **R8** Online en AWS | Endpoint REST, JSON, versión del modelo, validación y errores claros | `src/attrition/serving/{app,schemas,lambda_handler}.py`, `docker/online.Dockerfile`, `infra/cloudformation/online.yaml` (API Gateway + Lambda + canary), `examples/` |
+| **R9** Monitoreo | PSI por variable y score con semáforo, reporte en S3/MLflow, plan de model/concept drift | `src/attrition/monitoring.py`, paso de drift en `score-batch`, [`docs/monitoring/PLAN_MONITOREO.md`](docs/monitoring/PLAN_MONITOREO.md) |
+| R9-bonus | Alertas CloudWatch + SNS, simulación de drift, reentrenamiento continuo champion/challenger | Alarma `psi-drift` en `batch.yaml`, `src/attrition/simulation.py` (`attrition simulate-drift`), cron + job `promote` en `train.yml` |
+| **R10** Arquitectura y docs | Diagrama con AWS, GitHub, MLflow, Feature Store, flujos y disparadores; README | [`docs/architecture/architecture.md`](docs/architecture/architecture.md), este README |
+| Costos y seguridad | Budgets, apagar recursos, sin credenciales en el repo | `base.yaml` (AWS Budgets), `make teardown`, `make mlflow-stop`, [`docs/infra/SECURITY.md`](docs/infra/SECURITY.md) |
+
+## 8. Integrantes y roles
+
+| Integrante | GitHub | Rol principal | Componentes a cargo |
+|---|---|---|---|
+| `<Nombre 1>` | `@<usuario1>` | Data Scientist | Features, modelado, Optuna, informe §3-§4 |
+| `<Nombre 2>` | `@<usuario2>` | ML Engineer | MLflow tracking/registry, batch, monitoreo de drift |
+| `<Nombre 3>` | `@<usuario3>` | MLOps / DevOps | GitHub Actions, CloudFormation, Docker, seguridad |
+| `<Nombre 4>` | `@<usuario4>` | ML Engineer / Líder | API online, documentación, demo, coordinación |
+
+Todos los integrantes tienen commits y PRs propios (ver reparto sugerido en
+[`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md)) y pueden explicar cualquier componente.
+
+## 9. Uso de IA
+
+Se usaron asistentes de IA como apoyo en código, IaC y documentación; el equipo revisó,
+ejecutó y valida todo lo entregado (declaración completa en el
+[informe](docs/informe/informe_tecnico.md#declaración-de-uso-de-ia)).

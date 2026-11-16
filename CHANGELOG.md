@@ -1,0 +1,49 @@
+# Changelog
+
+Todos los cambios relevantes del proyecto se documentan en este archivo.
+Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado
+[SemVer](https://semver.org/lang/es/).
+
+## [Sin publicar]
+
+### Agregado
+- `attrition simulate-drift`: simulación reproducible de data drift (6 escenarios de negocio) y
+  concept drift (`concept_shift`) con criterio de reentrenamiento (`monitoring.performance`) y
+  publicación opcional en CloudWatch para probar la alarma (bonus B3).
+- `attrition train --period YYYYMM` (o `TRAIN_PERIOD`) y `--auto-promote/--no-auto-promote`.
+- `attrition publish-features --dry-run`: muestra el esquema del Feature Group sin AWS.
+- Overrides por entorno `CLOUDWATCH_METRICS_ENABLED`, `CLOUDWATCH_NAMESPACE`,
+  `FEATURE_STORE_ENABLED`, `FEATURE_GROUP_NAME`, `FEATURE_STORE_ROLE_ARN`.
+- Target `make simulate-drift`.
+- Documentación: README, arquitectura (Mermaid), informe técnico, plan de monitoreo, guion de
+  demo, evidencias, autoevaluación, guía de contribución y de configuración de GitHub.
+
+### Cambiado
+- `train.yml` usa los flags del CLI en lugar de generar una configuración derivada.
+- `scripts/batch_entrypoint.sh` ya no reescribe el config para habilitar CloudWatch.
+- Feature Store: el Feature Group lo crea el paquete con el esquema de `build_features`
+  (`event_time`, ID `Integral`, numéricas `Fractional`); el stack `sagemaker-feature-store.yaml`
+  provee rol IAM y base Glue.
+
+### Corregido
+- Imagen online (Lambda): se instala `libgomp` requerido por LightGBM.
+- `.gitignore`: se excluyen `infra/parameters/*.json` reales (solo se versionan `*.example.json`).
+
+## [1.0.0] - 2026-11-26
+
+### Agregado
+- Paquete `attrition` (CLI Typer): `upload-raw`, `train` (4 modelos + Optuna con runs anidados),
+  `promote` (compuerta + champion/challenger), `score-batch`, `drift` (PSI), `publish-features`,
+  `serve` (FastAPI).
+- Feature engineering compartido por entrenamiento, batch y API (150 variables).
+- MLflow: tracking con tags de commit y versión de datos, modelos con signature/input example/
+  entorno, Model Registry con aliases.
+- Infraestructura CloudFormation: base (S3, ECR, SNS, Budgets, OIDC), MLflow en EC2, batch
+  (ECS Fargate + EventBridge Scheduler + alarmas), online (API Gateway + Lambda con canary),
+  SageMaker Feature Store (opcional).
+- GitHub Actions: `ci.yml`, `train.yml`, `cd.yml`; Docker (batch, online, MLflow local) y
+  docker-compose.
+- Tests unitarios y de integración local (pytest).
+
+[Sin publicar]: https://github.com/utec-curso-mlops-2026-2/<REPO>/compare/v1.0.0...develop
+[1.0.0]: https://github.com/utec-curso-mlops-2026-2/<REPO>/releases/tag/v1.0.0
