@@ -1,0 +1,211 @@
+# =============================================================================
+# UTEC Bank - Attrition (fuga de clientes) - configuracion central del pipeline
+# Todos los parametros viven aqui. Overrides por variables de entorno:
+#   ATTRITION_CONFIG, MLFLOW_TRACKING_URI, MLFLOW_EXPERIMENT_NAME, DATA_BUCKET,
+#   DATA_SOURCE, SCORING_OUTPUT, MODEL_NAME, MODEL_ALIAS, AWS_REGION,
+#   CLOUDWATCH_METRICS_ENABLED, CLOUDWATCH_NAMESPACE,
+#   FEATURE_STORE_ENABLED, FEATURE_GROUP_NAME, FEATURE_STORE_ROLE_ARN
+# =============================================================================
+project:
+  name: bank-attrition
+  pipeline_version: "1.0.0"
+  seed: 42
+
+aws:
+  region: us-east-1
+
+data:
+  # local | s3. Si es s3 se lee de s3://<bucket>/<raw_prefix>/<period>/<archivo>
+  source: local
+  local_root: data
+  bucket: null              # override: DATA_BUCKET
+  raw_prefix: raw
+  train_period: "202408"    # carpeta raw/<yyyymm>/ con los archivos de entrenamiento
+  files:
+    train_clientes: train_clientes_sample.csv
+    train_requerimientos: train_requerimientos_sample.csv
+    oot_clientes: oot_clientes_sample.csv
+    oot_requerimientos: oot_requerimientos_sample.csv
+  # Archivos que sube `attrition upload-raw` (ademas de los de arriba)
+  extra_upload_files: [diccionario_datos.xlsx]
+  id_col: ID_CORRELATIVO
+  period_col: CODMES
+  target_col: ATTRITION
+  # La muestra de train trae CODMES=201208 (artefacto de anonimizacion); segun el
+  # diccionario de datos el mes de referencia (_MENOS0) es 202408.
+  codmes_aliases:
+    201208: 202408
+
+features:
+  window_months: 6          # _MENOS0 .. _MENOS5
+  static_numeric: [EDAD, ANTIGUEDAD, FLG_BANCARIZADO, FLG_NOMINA]
+  static_categorical:
+    - RANG_INGRESO
+    - FLAG_LIMA_PROVINCIA
+    - RANG_SDO_PASIVO_MENOS0
+    - RANG_NRO_PRODUCTOS_MENOS0
+  # Categoricas ordinales: se agrega una version numerica (Rang_ingreso_06 -> 6, Cero -> 0)
+  ordinal_from_categorical:
+    - RANG_INGRESO
+    - RANG_SDO_PASIVO_MENOS0
+    - RANG_NRO_PRODUCTOS_MENOS0
+  # Series mensuales <PREFIX>_MENOS0..5 -> mean, std, min, max, slope, last/mean, delta, meses activos
+  series_prefixes:
+    - SDO_ACTIVO
+    - FLG_SEGURO
+    - NRO_ACCES_CANAL1
+    - NRO_ACCES_CANAL2
+    - NRO_ACCES_CANAL3
+    - NRO_ENTID_SSFF
+    - FLG_SDO_OTSSFF
+  # Series derivadas = suma mes a mes de otras series (se tratan igual que las originales)
+  derived_series:
+    NRO_ACCES_TOTAL: [NRO_ACCES_CANAL1, NRO_ACCES_CANAL2, NRO_ACCES_CANAL3]
+  keep_raw_series: true     # mantener columnas _MENOSn originales como features
+  requerimientos:
+    # Conteos por categoria (lista fija => mismas columnas en train e inferencia)
+    count_by:
+      TIPO_REQUERIMIENTO2: [Reclamo, Solicitud]
+      DICTAMEN: [PROCEDE TOTAL, NO PROCEDE, PROCEDE PARCIAL]
+      PRODUCTO_SERVICIO_2: [Producto 20, Producto 07, Producto 18, Producto 21, Producto 17,
+                            Producto 01, Producto 05, Producto 04]
+    recent_months: [1, 3]   # conteos en los ultimos n meses (n=1 => solo mes 0)
+
+split:
+  test_size: 0.2
+  stratify: true
+
+preprocessing:
+  numeric_imputer: median
+  categorical_fill_value: MISSING
+  min_frequency: 0.005      # OneHotEncoder: categorias raras -> infrequent
+
+models:
+  logistic_regression:
+    enabled: true
+    scale: true
+    params: {C: 0.5, max_iter: 2000, solver: lbfgs}
+  random_forest:
+    enabled: true
+    scale: false
+    params: {n_estimators: 300, max_depth: 10, min_samples_leaf: 50, max_features: sqrt, n_jobs: -1}
+  lightgbm:
+    enabled: true
+    scale: false
+    params: {n_estimators: 300, learning_rate: 0.04, num_leaves: 15, min_child_samples: 200,
+             subsample: 0.8, subsample_freq: 1, colsample_bytree: 0.7, reg_lambda: 5.0,
+             verbose: -1, n_jobs: -1}
+  hist_gradient_boosting:
+    enabled: true
+    scale: false
+    params: {max_iter: 300, learning_rate: 0.05, max_leaf_nodes: 31, min_samples_leaf: 100,
+             l2_regularization: 1.0}
+
+selection:
+  metric: auc               # metrica de test a maximizar
+  max_overfit_gap: 0.05     # train_auc - test_auc <= gap (si nadie cumple, se toma la mejor metrica)
+
+evaluation:
+  threshold: 0.5            # umbral para precision/recall/f1/matriz de confusion
+  lift_percentiles: [10, 20]
+
+tuning:
+  enabled: false            # bonus: Optuna (nested runs). Activar con --tune o aqui
+  model: lightgbm
+  n_trials: 15
+  cv_folds: 3
+  timeout_seconds: 600
+  # Espacio acotado a la region regularizada (arboles grandes sobreajustan: gap > 0.05)
+  search_space:
+    learning_rate: {type: float, low: 0.02, high: 0.08, log: true}
+    num_leaves: {type: int, low: 7, high: 31}
+    min_child_samples: {type: int, low: 100, high: 400}
+    colsample_bytree: {type: float, low: 0.4, high: 0.9}
+    reg_lambda: {type: float, low: 0.0, high: 10.0}
+    n_estimators: {type: int, low: 200, high: 600}
+
+mlflow:
+  tracking_uri: sqlite:///mlflow.db   # override: MLFLOW_TRACKING_URI
+  experiment_name: bank-attrition
+  artifact_location: null             # p.ej. s3://<bucket>/mlflow (solo al crear el experimento)
+  serialization_format: cloudpickle
+  autolog: true                       # mlflow.sklearn.autolog (params); metricas de negocio explicitas
+
+registry:
+  model_name: bank-attrition          # override: MODEL_NAME
+  challenger_alias: challenger
+  champion_alias: champion
+  serving_alias: champion             # override: MODEL_ALIAS (alias que usan batch y API)
+  auto_promote: true                  # en `train`: promover challenger -> champion si pasa la compuerta
+  gate:
+    metric: test_auc
+    auc_min: 0.70
+    ks_min: 0.30
+    max_overfit_gap: 0.05
+    min_improvement: 0.0              # challenger debe superar champion por >= este delta
+
+scoring:
+  output: local                       # local | s3 (s3://<bucket>/scores/<period>/)
+  local_root: outputs
+  scores_prefix: scores
+  monitoring_prefix: monitoring
+  formats: [csv, parquet]
+  n_deciles: 10
+  # Segmento de riesgo por probabilidad (prob >= alto => alto; >= medio => medio; resto bajo)
+  segments:
+    alto: 0.35
+    medio: 0.15
+
+monitoring:
+  numeric_bins: 10
+  psi_thresholds:
+    alerta: 0.10                      # < 0.10 estable
+    critico: 0.25                     # 0.10-0.25 alerta; > 0.25 critico
+  epsilon: 0.0001
+  top_n_report: 15
+  cloudwatch:
+    enabled: false                    # bonus B3 (override: CLOUDWATCH_METRICS_ENABLED=true)
+    namespace: UTEC/BankAttrition     # override: CLOUDWATCH_NAMESPACE (alarma en batch.yaml)
+  # Model/concept drift: criterios cuando llegan las etiquetas reales (ver PLAN_MONITOREO.md)
+  performance:
+    max_auc_drop: 0.05                # caida de AUC vs test del modelo => reentrenar
+    max_ks_drop: 0.08
+    min_capture_top20: 0.50           # % de fugas capturadas en el top 20% minimo aceptable
+
+feature_store:
+  enabled: false                      # override: FEATURE_STORE_ENABLED
+  feature_group_name: bank-attrition-features   # override: FEATURE_GROUP_NAME
+  role_arn: null                      # override: FEATURE_STORE_ROLE_ARN (output del stack FS)
+  offline_store_s3_uri: null          # s3://<bucket>/feature-store
+  athena_output_s3_uri: null         # s3://<bucket>/athena/ (lectura offline store)
+  use_for_training: false             # leer features del offline store en `train`
+  record_identifier: ID_CORRELATIVO
+  event_time_feature: event_time      # = EventTimeFeatureName en sagemaker-feature-store.yaml
+  glue_database: null                 # output GlueDatabaseName del stack FS (opcional)
+  glue_table: null
+
+offers:
+  # Se evaluan en orden; la primera regla que cumpla TODAS sus condiciones define la oferta.
+  only_for_segments: [alto, medio]
+  default: Ninguna
+  rules:
+    - name: atencion_preferente
+      oferta: "Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos"
+      conditions:
+        - {feature: req_n_reclamo_no_procede, op: ">=", value: 1}
+    - name: atencion_preferente_multi_reclamo
+      oferta: "Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos"
+      conditions:
+        - {feature: req_n_tipo_reclamo, op: ">=", value: 2}
+    - name: beneficio_nomina
+      oferta: "Beneficio por traslado de nomina (bono + exoneracion de comisiones)"
+      conditions:
+        - {feature: FLG_NOMINA, op: "==", value: 0}
+    - name: tasa_preferencial
+      oferta: "Tasa preferencial en ahorros / deposito a plazo"
+      conditions:
+        - {feature: RANG_SDO_PASIVO_MENOS0_ord, op: "<=", value: 1}
+    - name: reenganche_digital
+      oferta: "Campana de reenganche digital (cashback por uso de canales)"
+      conditions:
+        - {feature: NRO_ACCES_TOTAL_slope, op: "<", value: 0}
