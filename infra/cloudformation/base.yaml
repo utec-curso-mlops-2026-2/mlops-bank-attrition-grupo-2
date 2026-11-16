@@ -1,0 +1,606 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  UTEC Bank Attrition - BASE stack. Data bucket (S3), ECR repositories (batch, online),
+  CloudWatch log groups, SNS alert topic, AWS Budget, GitHub Actions OIDC provider + IAM role
+  and the CloudFormation execution role used by CD. Deploy this stack FIRST.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "Proyecto" }
+        Parameters: [ProjectName, Env]
+      - Label: { default: "Alertas y costos" }
+        Parameters: [AlertEmail, MonthlyBudgetUSD, LogRetentionDays]
+      - Label: { default: "Datos" }
+        Parameters: [ScoresRetentionDays, MonitoringRetentionDays]
+      - Label: { default: "GitHub OIDC" }
+        Parameters: [GitHubOrg, GitHubRepo, CreateOIDCProvider, ExistingOIDCProviderArn]
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: utec-bank-attrition
+    AllowedPattern: "^[a-z][a-z0-9-]{2,30}$"
+    Description: Prefijo de nombres (minusculas, sin espacios).
+  Env:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, prod]
+  AlertEmail:
+    Type: String
+    Description: Email que recibe alertas (SNS) y avisos de presupuesto. Hay que confirmar la suscripcion.
+    AllowedPattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+  MonthlyBudgetUSD:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Limite mensual de costo (USD) para la alarma de AWS Budgets.
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+  ScoresRetentionDays:
+    Type: Number
+    Default: 180
+    MinValue: 30
+    Description: Dias antes de expirar objetos bajo scores/ (versiones previas expiran a los 30 dias).
+  MonitoringRetentionDays:
+    Type: Number
+    Default: 365
+    MinValue: 30
+  GitHubOrg:
+    Type: String
+    Default: utec-curso-mlops-2026-2
+    Description: Organizacion/owner de GitHub.
+  GitHubRepo:
+    Type: String
+    Default: mlops-bank-attrition
+    Description: Nombre del repositorio (sin el owner).
+  CreateOIDCProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: "false si la cuenta ya tiene el proveedor token.actions.githubusercontent.com."
+  ExistingOIDCProviderArn:
+    Type: String
+    Default: ""
+    Description: ARN del proveedor OIDC existente (solo si CreateOIDCProvider=false).
+
+Conditions:
+  CreateOIDC: !Equals [!Ref CreateOIDCProvider, "true"]
+
+Resources:
+  # ------------------------------------------------------------------ S3
+  DataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${ProjectName}-${Env}-data-${AWS::AccountId}"
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-scores
+            Status: Enabled
+            Prefix: scores/
+            ExpirationInDays: !Ref ScoresRetentionDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+          - Id: expire-monitoring
+            Status: Enabled
+            Prefix: monitoring/
+            ExpirationInDays: !Ref MonitoringRetentionDays
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+          - Id: raw-noncurrent
+            Status: Enabled
+            Prefix: raw/
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 90
+          - Id: abort-multipart
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  DataBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref DataBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource:
+              - !GetAtt DataBucket.Arn
+              - !Sub "${DataBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # ------------------------------------------------------------------ ECR
+  BatchRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${ProjectName}-batch"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Expirar imagenes sin tag despues de 1 dia",
+                "selection": {"tagStatus": "untagged", "countType": "sinceImagePushed", "countUnit": "days", "countNumber": 1},
+                "action": {"type": "expire"}
+              },
+              {
+                "rulePriority": 2,
+                "description": "Conservar solo las ultimas 10 imagenes",
+                "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 10},
+                "action": {"type": "expire"}
+              }
+            ]
+          }
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  OnlineRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${ProjectName}-online"
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      EmptyOnDelete: true
+      # Lambda (misma cuenta) necesita leer la imagen.
+      RepositoryPolicyText:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: LambdaECRImageRetrievalPolicy
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action:
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+            Condition:
+              StringLike:
+                aws:sourceArn: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*"
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Expirar imagenes sin tag despues de 1 dia",
+                "selection": {"tagStatus": "untagged", "countType": "sinceImagePushed", "countUnit": "days", "countNumber": 1},
+                "action": {"type": "expire"}
+              },
+              {
+                "rulePriority": 2,
+                "description": "Conservar solo las ultimas 10 imagenes",
+                "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 10},
+                "action": {"type": "expire"}
+              }
+            ]
+          }
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  # ------------------------------------------------------------------ Logs
+  BatchLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${ProjectName}/${Env}/batch"
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  MlflowLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${ProjectName}/${Env}/mlflow"
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  ApiAccessLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/${ProjectName}/${Env}/api-access"
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  # ------------------------------------------------------------------ Alerts
+  AlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "${ProjectName}-${Env}-alerts"
+      DisplayName: UTEC Bank Attrition alerts
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  AlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertsTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowAwsServicesPublish
+            Effect: Allow
+            Principal:
+              Service:
+                - cloudwatch.amazonaws.com
+                - budgets.amazonaws.com
+                - events.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref AlertsTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: sns:Publish
+            Resource: !Ref AlertsTopic
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "${ProjectName}-${Env}-monthly"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUSD
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+            - { SubscriptionType: SNS, Address: !Ref AlertsTopic }
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - { SubscriptionType: EMAIL, Address: !Ref AlertEmail }
+            - { SubscriptionType: SNS, Address: !Ref AlertsTopic }
+    DependsOn: AlertsTopicPolicy
+
+  # ------------------------------------------------------------------ GitHub OIDC
+  GitHubOIDCProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateOIDC
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+      # AWS ya no valida el thumbprint para GitHub, pero se mantiene por compatibilidad.
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  # Rol que CloudFormation asume para crear los stacks batch/online/mlflow
+  # (el rol de GitHub NO tiene permisos de crear recursos directamente).
+  CfnExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      Description: Rol de servicio de CloudFormation para los stacks de la aplicacion.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: cloudformation.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: app-stacks
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: AppServices
+                Effect: Allow
+                Action:
+                  - ecs:*
+                  - scheduler:*
+                  - events:*
+                  - lambda:*
+                  - apigateway:*
+                  - codedeploy:*
+                  - cloudwatch:*
+                  - logs:*
+                  - ec2:Describe*
+                  - ec2:CreateSecurityGroup
+                  - ec2:DeleteSecurityGroup
+                  - ec2:AuthorizeSecurityGroupIngress
+                  - ec2:AuthorizeSecurityGroupEgress
+                  - ec2:RevokeSecurityGroupIngress
+                  - ec2:RevokeSecurityGroupEgress
+                  - ec2:CreateTags
+                  - ec2:DeleteTags
+                  - ec2:RunInstances
+                  - ec2:TerminateInstances
+                  - ec2:StopInstances
+                  - ec2:StartInstances
+                  - ec2:ModifyInstanceAttribute
+                  - ec2:AllocateAddress
+                  - ec2:ReleaseAddress
+                  - ec2:AssociateAddress
+                  - ec2:DisassociateAddress
+                  - ec2:AssociateIamInstanceProfile
+                  - ec2:DisassociateIamInstanceProfile
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - secretsmanager:CreateSecret
+                  - secretsmanager:DeleteSecret
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:GetRandomPassword
+                  - secretsmanager:GetSecretValue
+                  - secretsmanager:PutSecretValue
+                  - secretsmanager:TagResource
+                  - secretsmanager:UntagResource
+                  - secretsmanager:UpdateSecret
+                  - sagemaker:*FeatureGroup*
+                  - sagemaker:AddTags
+                  - sagemaker:DeleteTags
+                  - sagemaker:ListTags
+                  - glue:*Database*
+                  - sns:GetTopicAttributes
+                  - sns:ListSubscriptionsByTopic
+                  - ecr:DescribeImages
+                  - ecr:DescribeRepositories
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:GetRepositoryPolicy
+                  - ecr:SetRepositoryPolicy
+                Resource: "*"
+              - Sid: IamScopedToProjectPath
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRole
+                  - iam:GetRole
+                  - iam:UpdateRole
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:UpdateAssumeRolePolicy
+                  - iam:PassRole
+                  - iam:CreateInstanceProfile
+                  - iam:DeleteInstanceProfile
+                  - iam:GetInstanceProfile
+                  - iam:AddRoleToInstanceProfile
+                  - iam:RemoveRoleFromInstanceProfile
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}/*"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/${ProjectName}/*"
+              - Sid: ServiceLinkedRoles
+                Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+                Condition:
+                  StringLike:
+                    iam:AWSServiceName:
+                      - ecs.amazonaws.com
+                      - sagemaker.amazonaws.com
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  GitHubActionsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      Description: Rol asumido por GitHub Actions via OIDC (sin access keys de larga duracion).
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateOIDC
+                - !Ref GitHubOIDCProvider
+                - !Ref ExistingOIDCProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/master"
+                  - !Sub "repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/develop"
+                  - !Sub "repo:${GitHubOrg}/${GitHubRepo}:environment:production"
+      Policies:
+        - PolicyName: github-actions
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcrAuth
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrPushPull
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:DescribeRepositories
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource:
+                  - !GetAtt BatchRepository.Arn
+                  - !GetAtt OnlineRepository.Arn
+              - Sid: CloudFormationProjectStacks
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListStackResources
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${ProjectName}-*/*"
+              - Sid: CloudFormationRead
+                Effect: Allow
+                Action:
+                  - cloudformation:ValidateTemplate
+                  - cloudformation:ListExports
+                  - cloudformation:ListStacks
+                Resource: "*"
+              - Sid: PassOnlyCfnExecutionRole
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt CfnExecutionRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: cloudformation.amazonaws.com
+              - Sid: DataBucketList
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt DataBucket.Arn
+              - Sid: DataBucketObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource:
+                  - !Sub "${DataBucket.Arn}/raw/*"
+                  - !Sub "${DataBucket.Arn}/scores/*"
+                  - !Sub "${DataBucket.Arn}/monitoring/*"
+                  - !Sub "${DataBucket.Arn}/ci-evidence/*"
+              - Sid: ReadOnlyObservability
+                Effect: Allow
+                Action:
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:DescribeAlarms
+                  - logs:FilterLogEvents
+                  - logs:GetLogEvents
+                Resource: "*"
+              - Sid: RunBatchOnDemand
+                Effect: Allow
+                Action:
+                  - ecs:RunTask
+                  - ecs:DescribeTasks
+                Resource: "*"
+                Condition:
+                  StringLike:
+                    ecs:cluster: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${ProjectName}-*"
+              - Sid: PassBatchRolesToEcs
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}/*"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+Outputs:
+  DataBucketName:
+    Value: !Ref DataBucket
+    Export: { Name: !Sub "${AWS::StackName}-DataBucketName" }
+  DataBucketArn:
+    Value: !GetAtt DataBucket.Arn
+    Export: { Name: !Sub "${AWS::StackName}-DataBucketArn" }
+  BatchRepositoryName:
+    Value: !Ref BatchRepository
+    Export: { Name: !Sub "${AWS::StackName}-BatchRepositoryName" }
+  BatchRepositoryUri:
+    Value: !GetAtt BatchRepository.RepositoryUri
+    Export: { Name: !Sub "${AWS::StackName}-BatchRepositoryUri" }
+  OnlineRepositoryName:
+    Value: !Ref OnlineRepository
+    Export: { Name: !Sub "${AWS::StackName}-OnlineRepositoryName" }
+  OnlineRepositoryUri:
+    Value: !GetAtt OnlineRepository.RepositoryUri
+    Export: { Name: !Sub "${AWS::StackName}-OnlineRepositoryUri" }
+  BatchLogGroupName:
+    Value: !Ref BatchLogGroup
+    Export: { Name: !Sub "${AWS::StackName}-BatchLogGroupName" }
+  MlflowLogGroupName:
+    Value: !Ref MlflowLogGroup
+    Export: { Name: !Sub "${AWS::StackName}-MlflowLogGroupName" }
+  ApiAccessLogGroupArn:
+    Value: !GetAtt ApiAccessLogGroup.Arn
+    Export: { Name: !Sub "${AWS::StackName}-ApiAccessLogGroupArn" }
+  AlertsTopicArn:
+    Value: !Ref AlertsTopic
+    Export: { Name: !Sub "${AWS::StackName}-AlertsTopicArn" }
+  GitHubActionsRoleArn:
+    Description: Guardar como secret AWS_ROLE_ARN en GitHub.
+    Value: !GetAtt GitHubActionsRole.Arn
+    Export: { Name: !Sub "${AWS::StackName}-GitHubActionsRoleArn" }
+  CfnExecutionRoleArn:
+    Description: Guardar como secret CFN_EXECUTION_ROLE_ARN en GitHub.
+    Value: !GetAtt CfnExecutionRole.Arn
+    Export: { Name: !Sub "${AWS::StackName}-CfnExecutionRoleArn" }

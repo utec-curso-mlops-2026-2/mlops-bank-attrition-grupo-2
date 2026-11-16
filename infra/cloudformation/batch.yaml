@@ -1,0 +1,464 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  UTEC Bank Attrition - BATCH stack. ECS Fargate cluster + task definition for monthly batch
+  scoring ("attrition score-batch --period <auto>"), EventBridge Scheduler (day 1 of each month,
+  America/Lima), PSI drift alarm (MaxPSI > threshold -> SNS) and task-failure alerting.
+  Requires BASE and MLFLOW stacks (or explicit MLflow parameters).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "Proyecto" }
+        Parameters: [ProjectName, Env, BaseStackName, MlflowStackName]
+      - Label: { default: "Imagen y recursos" }
+        Parameters: [ImageTag, TaskCpu, TaskMemory]
+      - Label: { default: "Red (sin NAT: IP publica)" }
+        Parameters: [VpcId, SubnetIds, AssignPublicIp]
+      - Label: { default: "Modelo" }
+        Parameters: [ModelName, ModelAlias, MlflowTrackingUri, MlflowAuthSecretArn]
+      - Label: { default: "Programacion y monitoreo" }
+        Parameters:
+          [ScheduleExpression, ScheduleTimezone, ScheduleState, PsiAlarmThreshold, PublishMetrics]
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: utec-bank-attrition
+  Env:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, prod]
+  BaseStackName:
+    Type: String
+    Default: utec-bank-attrition-base
+  MlflowStackName:
+    Type: String
+    Default: utec-bank-attrition-mlflow
+    Description: Stack MLflow para ImportValue (ignorado si se pasan MlflowTrackingUri y MlflowAuthSecretArn).
+  ImageTag:
+    Type: String
+    Description: Tag de la imagen batch en ECR (git SHA, lo pasa el workflow de CD).
+    MinLength: 1
+  TaskCpu:
+    Type: String
+    Default: "1024"
+    AllowedValues: ["512", "1024", "2048", "4096"]
+  TaskMemory:
+    Type: String
+    Default: "2048"
+    AllowedValues: ["1024", "2048", "3072", "4096", "8192"]
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets publicas (con IGW). Con AssignPublicIp=ENABLED no se necesita NAT Gateway.
+  AssignPublicIp:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+  ModelName:
+    Type: String
+    Default: bank-attrition
+  ModelAlias:
+    Type: String
+    Default: champion
+  MlflowTrackingUri:
+    Type: String
+    Default: ""
+    Description: (Opcional) Override del tracking URI. Vacio = ImportValue del stack MLflow.
+  MlflowAuthSecretArn:
+    Type: String
+    Default: ""
+    Description: (Opcional) ARN de secret con claves username/password. Vacio = ImportValue del stack MLflow.
+  ScheduleExpression:
+    Type: String
+    Default: cron(0 6 1 * ? *)
+    Description: Expresion de EventBridge Scheduler (por defecto dia 1 de cada mes 06:00).
+  ScheduleTimezone:
+    Type: String
+    Default: America/Lima
+  ScheduleState:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
+  PsiAlarmThreshold:
+    Type: Number
+    Default: 0.25
+    Description: Umbral de PSI (MaxPSI) que dispara la alarma de drift (bonus B3).
+  PublishMetrics:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Habilita la publicacion de metricas de drift en CloudWatch (bonus B3).
+  MetricsNamespace:
+    Type: String
+    Default: UTEC/BankAttrition
+    Description: Namespace que usa attrition.monitoring.publish_cloudwatch (config monitoring.cloudwatch.namespace).
+  DriftMetricName:
+    Type: String
+    Default: max_psi
+    Description: Metrica de PSI maximo publicada por el batch (dimensiones ModelName, Period).
+
+Conditions:
+  UseImportedUri: !Equals [!Ref MlflowTrackingUri, ""]
+  UseImportedSecret: !Equals [!Ref MlflowAuthSecretArn, ""]
+
+Resources:
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Sub "${ProjectName}-${Env}-batch"
+      CapacityProviders: [FARGATE, FARGATE_SPOT]
+      DefaultCapacityProviderStrategy:
+        - CapacityProvider: FARGATE
+          Weight: 1
+      ClusterSettings:
+        - Name: containerInsights
+          Value: disabled
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Batch scoring task (solo egress)
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 0
+          ToPort: 65535
+          CidrIp: 0.0.0.0/0
+          Description: S3, ECR, MLflow, CloudWatch
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      Description: ECS task execution role (pull ECR, logs, inyectar secretos).
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+      Policies:
+        - PolicyName: read-mlflow-secret
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !If
+                  - UseImportedSecret
+                  - { "Fn::ImportValue": !Sub "${MlflowStackName}-AuthSecretArn" }
+                  - !Ref MlflowAuthSecretArn
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  TaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      Description: Rol de la tarea batch (least privilege sobre prefijos S3 + metricas).
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: batch-scoring
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListBucket
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+              - Sid: ReadInputs
+                Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - !Sub
+                    - "${BucketArn}/raw/*"
+                    - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+                  - !Sub
+                    - "${BucketArn}/mlflow-artifacts/*"
+                    - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+              - Sid: ReadWriteOutputs
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource:
+                  - !Sub
+                    - "${BucketArn}/scores/*"
+                    - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+                  - !Sub
+                    - "${BucketArn}/monitoring/*"
+                    - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+              - Sid: PutDriftMetrics
+                Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: !Ref MetricsNamespace
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Sub "${ProjectName}-${Env}-batch-scoring"
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      EphemeralStorage:
+        SizeInGiB: 21
+      ContainerDefinitions:
+        - Name: batch
+          Image: !Sub
+            - "${RepoUri}:${ImageTag}"
+            - RepoUri: { "Fn::ImportValue": !Sub "${BaseStackName}-BatchRepositoryUri" }
+          Essential: true
+          # El ENTRYPOINT (scripts/batch_entrypoint.sh) calcula PERIOD = mes anterior si viene vacio.
+          Environment:
+            - { Name: ENV, Value: !Ref Env }
+            - { Name: AWS_REGION, Value: !Ref AWS::Region }
+            - { Name: MODEL_NAME, Value: !Ref ModelName }
+            - { Name: MODEL_ALIAS, Value: !Ref ModelAlias }
+            - { Name: DATA_SOURCE, Value: s3 }
+            - { Name: SCORING_OUTPUT, Value: s3 }
+            - { Name: CLOUDWATCH_METRICS_ENABLED, Value: !Ref PublishMetrics }
+            - { Name: CLOUDWATCH_NAMESPACE, Value: !Ref MetricsNamespace }
+            - { Name: BATCH_TIMEZONE, Value: !Ref ScheduleTimezone }
+            - Name: DATA_BUCKET
+              Value: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketName" }
+            - Name: MLFLOW_TRACKING_URI
+              Value: !If
+                - UseImportedUri
+                - { "Fn::ImportValue": !Sub "${MlflowStackName}-TrackingUri" }
+                - !Ref MlflowTrackingUri
+          Secrets:
+            - Name: MLFLOW_TRACKING_USERNAME
+              ValueFrom: !Sub
+                - "${SecretArn}:username::"
+                - SecretArn: !If
+                    - UseImportedSecret
+                    - { "Fn::ImportValue": !Sub "${MlflowStackName}-AuthSecretArn" }
+                    - !Ref MlflowAuthSecretArn
+            - Name: MLFLOW_TRACKING_PASSWORD
+              ValueFrom: !Sub
+                - "${SecretArn}:password::"
+                - SecretArn: !If
+                    - UseImportedSecret
+                    - { "Fn::ImportValue": !Sub "${MlflowStackName}-AuthSecretArn" }
+                    - !Ref MlflowAuthSecretArn
+          ReadonlyRootFilesystem: false
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: { "Fn::ImportValue": !Sub "${BaseStackName}-BatchLogGroupName" }
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: scoring
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: ImageTag, Value: !Ref ImageTag }
+
+  # ---------------------------------------------------------------- Scheduler
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: run-batch-task
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${ProjectName}-${Env}-batch-scoring:*"
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !GetAtt Cluster.Arn
+              - Effect: Allow
+                Action: ecs:TagResource
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    ecs:CreateAction: RunTask
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt ExecutionRole.Arn
+                  - !GetAtt TaskRole.Arn
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  MonthlySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Name: !Sub "${ProjectName}-${Env}-monthly-scoring"
+      Description: Batch scoring mensual (dia 1, periodo = mes anterior).
+      ScheduleExpression: !Ref ScheduleExpression
+      ScheduleExpressionTimezone: !Ref ScheduleTimezone
+      State: !Ref ScheduleState
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: !GetAtt Cluster.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        RetryPolicy:
+          MaximumRetryAttempts: 2
+          MaximumEventAgeInSeconds: 3600
+        EcsParameters:
+          TaskDefinitionArn: !Ref TaskDefinition
+          LaunchType: FARGATE
+          PlatformVersion: LATEST
+          TaskCount: 1
+          EnableECSManagedTags: true
+          PropagateTags: TASK_DEFINITION
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              Subnets: !Ref SubnetIds
+              SecurityGroups: [!Ref TaskSecurityGroup]
+              AssignPublicIp: !Ref AssignPublicIp
+
+  # ---------------------------------------------------------------- Monitoring
+  # El batch publica max_psi con dimensiones ModelName + Period (Period cambia cada mes), por eso
+  # la alarma usa una consulta de CloudWatch Metrics Insights que agrega todas las series del modelo.
+  DriftAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-psi-drift"
+      AlarmDescription: !Sub "Drift critico: ${DriftMetricName} > ${PsiAlarmThreshold} en el ultimo batch scoring. Evaluar reentrenamiento (workflow train.yml)."
+      Metrics:
+        - Id: maxpsi
+          Label: MaxPSI
+          Expression: !Sub >-
+            SELECT MAX(${DriftMetricName}) FROM SCHEMA("${MetricsNamespace}", ModelName, Period)
+            WHERE ModelName = '${ModelName}'
+          Period: 3600
+          ReturnData: true
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: !Ref PsiAlarmThreshold
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+
+  TaskFailedRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub "${ProjectName}-${Env}-batch-task-failed"
+      Description: Notifica cuando la tarea batch termina con exit code distinto de 0.
+      State: ENABLED
+      EventPattern:
+        source: [aws.ecs]
+        detail-type: [ECS Task State Change]
+        detail:
+          clusterArn: [!GetAtt Cluster.Arn]
+          lastStatus: [STOPPED]
+          containers:
+            exitCode:
+              - anything-but: 0
+      Targets:
+        - Id: alerts-topic
+          Arn: { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+          InputTransformer:
+            InputPathsMap:
+              task: $.detail.taskArn
+              reason: $.detail.stoppedReason
+              group: $.detail.group
+            InputTemplate: >-
+              "Batch scoring FALLO. Tarea: <task> (grupo <group>). Motivo: <reason>.
+              Revisar logs en CloudWatch."
+
+  TaskFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-batch-task-failures"
+      AlarmDescription: Al menos una tarea batch termino con error.
+      Namespace: AWS/Events
+      MetricName: MatchedEvents
+      Dimensions:
+        - { Name: RuleName, Value: !Ref TaskFailedRule }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+
+  SchedulerFailureAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-scheduler-target-errors"
+      AlarmDescription: EventBridge Scheduler no pudo lanzar la tarea ECS.
+      Namespace: AWS/Scheduler
+      MetricName: TargetErrorCount
+      Dimensions:
+        - { Name: ScheduleGroup, Value: default }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+
+Outputs:
+  ClusterArn:
+    Value: !GetAtt Cluster.Arn
+    Export: { Name: !Sub "${AWS::StackName}-ClusterArn" }
+  ClusterName:
+    Value: !Ref Cluster
+    Export: { Name: !Sub "${AWS::StackName}-ClusterName" }
+  TaskDefinitionArn:
+    Value: !Ref TaskDefinition
+    Export: { Name: !Sub "${AWS::StackName}-TaskDefinitionArn" }
+  TaskSecurityGroupId:
+    Value: !Ref TaskSecurityGroup
+  ScheduleName:
+    Value: !Ref MonthlySchedule
+  RunTaskCommand:
+    Description: Ejecutar el batch manualmente (override de PERIOD opcional).
+    Value: !Sub
+      - >-
+        aws ecs run-task --cluster ${Cluster} --task-definition ${TaskDefinition} --launch-type FARGATE
+        --network-configuration "awsvpcConfiguration={subnets=[${Subnets}],securityGroups=[${TaskSecurityGroup}],assignPublicIp=${AssignPublicIp}}"
+        --overrides '{"containerOverrides":[{"name":"batch","environment":[{"name":"PERIOD","value":"YYYYMM"}]}]}'
+      - Subnets: !Join [",", !Ref SubnetIds]

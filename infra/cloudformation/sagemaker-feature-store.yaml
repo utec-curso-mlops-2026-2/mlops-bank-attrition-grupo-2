@@ -1,0 +1,92 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  UTEC Bank Attrition - OPTIONAL SageMaker Feature Store stack. IAM role used by SageMaker
+  Feature Store, Glue database for the offline catalog and the offline-store prefix
+  (s3://<bucket>/feature-store). The FeatureGroup itself is created by
+  "attrition publish-features" with the exact schema produced by build_features (single source
+  of truth shared by training, batch and online), using the outputs of this stack
+  (FEATURE_STORE_ROLE_ARN, OfflineStoreS3Uri, GlueDatabaseName). Not required by other stacks.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: utec-bank-attrition
+  Env:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, prod]
+  BaseStackName:
+    Type: String
+    Default: utec-bank-attrition-base
+  FeatureGroupName:
+    Type: String
+    Default: bank-attrition-features
+    AllowedPattern: "^[a-zA-Z0-9](-*[a-zA-Z0-9]){0,63}$"
+    Description: >-
+      Debe coincidir con feature_store.feature_group_name (config.yaml) o FEATURE_GROUP_NAME.
+      Solo se usa para acotar permisos y en los outputs.
+
+Resources:
+  GlueDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Sub "${ProjectName}_${Env}_features"
+        Description: Catalogo del offline store de SageMaker Feature Store
+
+  FeatureStoreRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: sagemaker.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSageMakerFeatureStoreAccess"
+      Policies:
+        - PolicyName: offline-store
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:GetBucketAcl
+                  - s3:ListBucket
+                Resource:
+                  - { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+                  - !Sub
+                    - "${BucketArn}/feature-store/*"
+                    - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+              - Effect: Allow
+                Action:
+                  - glue:GetTable
+                  - glue:CreateTable
+                  - glue:UpdateTable
+                  - glue:GetDatabase
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:database/${GlueDatabase}"
+                  - !Sub "arn:${AWS::Partition}:glue:${AWS::Region}:${AWS::AccountId}:table/${GlueDatabase}/*"
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+Outputs:
+  FeatureGroupName:
+    Description: Nombre esperado del FeatureGroup (lo crea `attrition publish-features`).
+    Value: !Ref FeatureGroupName
+    Export: { Name: !Sub "${AWS::StackName}-FeatureGroupName" }
+  GlueDatabaseName:
+    Description: >-
+      Usar como feature_store.glue_database. Convenciones (base stack): offline_store_s3_uri =
+      s3://<DataBucketName>/feature-store y athena_output_s3_uri = s3://<DataBucketName>/athena/.
+    Value: !Ref GlueDatabase
+  FeatureStoreRoleArn:
+    Value: !GetAtt FeatureStoreRole.Arn
+    Export: { Name: !Sub "${AWS::StackName}-FeatureStoreRoleArn" }
