@@ -60,7 +60,7 @@ jobs:
       champion_version_before: ${{ steps.info.outputs.alias_version }}
       period: ${{ steps.cfg.outputs.period }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Check required secrets
         env:
@@ -80,7 +80,7 @@ jobs:
 
       - name: Configure AWS credentials (OIDC)
         if: env.DATA_SOURCE == 's3'
-        uses: aws-actions/configure-aws-credentials@v5
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           role-session-name: gha-train-${{ github.run_id }}
@@ -115,7 +115,7 @@ jobs:
 
       - name: Upload training metrics
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: train-metrics-${{ github.run_id }}
           path: |
@@ -166,7 +166,7 @@ jobs:
       champion_version: ${{ steps.after.outputs.alias_version }}
       promoted: ${{ steps.after.outputs.alias_version == needs.train.outputs.model_version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-python-project
         with:
@@ -185,7 +185,7 @@ jobs:
         id: after
         run: python scripts/mlflow_model_info.py --github-output --json outputs/model_info_after_promote.json
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: promote-result-${{ github.run_id }}
