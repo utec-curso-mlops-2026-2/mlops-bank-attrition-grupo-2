@@ -1,0 +1,8 @@
+# Reemplazar el equipo placeholder por el equipo/usuarios reales de la organización.
+# Los code owners son requeridos como revisores si la regla de branch protection lo exige.
+*                       @utec-curso-mlops-2026-2/equipo-mlops
+/infra/                 @utec-curso-mlops-2026-2/equipo-mlops
+/.github/               @utec-curso-mlops-2026-2/equipo-mlops
+/docker/                @utec-curso-mlops-2026-2/equipo-mlops
+/src/attrition/         @utec-curso-mlops-2026-2/equipo-mlops
+/config/                @utec-curso-mlops-2026-2/equipo-mlops

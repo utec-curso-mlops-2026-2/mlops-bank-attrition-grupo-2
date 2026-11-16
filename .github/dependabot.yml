@@ -1,0 +1,37 @@
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Lima
+    target-branch: develop
+    open-pull-requests-limit: 5
+    labels: [dependencies, python]
+    groups:
+      ml-stack:
+        patterns: ["scikit-learn", "lightgbm", "mlflow*", "numpy", "pandas", "pyarrow", "optuna"]
+      serving:
+        patterns: ["fastapi", "uvicorn*", "mangum", "pydantic*"]
+      dev-tools:
+        patterns: ["pytest*", "ruff", "httpx"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Lima
+    target-branch: develop
+    labels: [dependencies, ci]
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directories: ["/docker"]
+    schedule:
+      interval: monthly
+    target-branch: develop
+    labels: [dependencies, docker]

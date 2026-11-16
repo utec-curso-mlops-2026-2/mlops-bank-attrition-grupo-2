@@ -1,0 +1,23 @@
+name: Bug
+description: Reportar un error en el pipeline, la API o la infraestructura
+labels: [bug]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Componente
+      options: [Entrenamiento, Batch scoring, API online, Drift/monitoreo, Infraestructura, CI/CD]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: Qué pasó
+      description: Comportamiento observado vs esperado
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Pasos para reproducir / logs
+      render: shell
