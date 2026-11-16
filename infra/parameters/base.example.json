@@ -1,0 +1,13 @@
+[
+  { "ParameterKey": "ProjectName", "ParameterValue": "utec-bank-attrition" },
+  { "ParameterKey": "Env", "ParameterValue": "prod" },
+  { "ParameterKey": "AlertEmail", "ParameterValue": "equipo-mlops@example.com" },
+  { "ParameterKey": "MonthlyBudgetUSD", "ParameterValue": "20" },
+  { "ParameterKey": "LogRetentionDays", "ParameterValue": "14" },
+  { "ParameterKey": "ScoresRetentionDays", "ParameterValue": "180" },
+  { "ParameterKey": "MonitoringRetentionDays", "ParameterValue": "365" },
+  { "ParameterKey": "GitHubOrg", "ParameterValue": "utec-curso-mlops-2026-2" },
+  { "ParameterKey": "GitHubRepo", "ParameterValue": "mlops-bank-attrition" },
+  { "ParameterKey": "CreateOIDCProvider", "ParameterValue": "true" },
+  { "ParameterKey": "ExistingOIDCProviderArn", "ParameterValue": "" }
+]
