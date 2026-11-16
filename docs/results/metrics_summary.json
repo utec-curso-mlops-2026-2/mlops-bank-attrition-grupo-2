@@ -1,0 +1,207 @@
+{
+  "data_version": "202408-e2bd96e2ac84",
+  "n_rows": 56000,
+  "n_train": 44800,
+  "n_test": 11200,
+  "n_features": 150,
+  "target_rate": 0.154607,
+  "best_model": "lightgbm_optuna",
+  "selection_reason": "max test_auc con overfit_gap_auc <= 0.05 (cumple gap): lightgbm_optuna=0.8417",
+  "models": {
+    "logistic_regression": {
+      "train_auc": 0.800633,
+      "test_auc": 0.796545,
+      "overfit_gap_auc": 0.004088,
+      "test_gini": 0.59309,
+      "test_ks": 0.446635,
+      "test_lift_top10": 3.510393,
+      "test_capture_top10": 0.351039,
+      "test_lift_top20": 2.736721,
+      "test_capture_top20": 0.547344,
+      "test_precision": 0.624642,
+      "test_recall": 0.125866,
+      "test_f1": 0.209515
+    },
+    "random_forest": {
+      "train_auc": 0.850518,
+      "test_auc": 0.824426,
+      "overfit_gap_auc": 0.026092,
+      "test_gini": 0.648852,
+      "test_ks": 0.498487,
+      "test_lift_top10": 3.677829,
+      "test_capture_top10": 0.367783,
+      "test_lift_top20": 2.860855,
+      "test_capture_top20": 0.572171,
+      "test_precision": 0.795918,
+      "test_recall": 0.112587,
+      "test_f1": 0.197269
+    },
+    "lightgbm": {
+      "train_auc": 0.863911,
+      "test_auc": 0.839184,
+      "overfit_gap_auc": 0.024726,
+      "test_gini": 0.678368,
+      "test_ks": 0.515075,
+      "test_lift_top10": 3.949192,
+      "test_capture_top10": 0.394919,
+      "test_lift_top20": 2.982102,
+      "test_capture_top20": 0.59642,
+      "test_precision": 0.675359,
+      "test_recall": 0.299076,
+      "test_f1": 0.414566
+    },
+    "hist_gradient_boosting": {
+      "train_auc": 0.879311,
+      "test_auc": 0.839794,
+      "overfit_gap_auc": 0.039517,
+      "test_gini": 0.679589,
+      "test_ks": 0.515568,
+      "test_lift_top10": 4.012702,
+      "test_capture_top10": 0.40127,
+      "test_lift_top20": 3.008083,
+      "test_capture_top20": 0.601617,
+      "test_precision": 0.681818,
+      "test_recall": 0.311778,
+      "test_f1": 0.427892
+    },
+    "lightgbm_optuna": {
+      "train_auc": 0.8857,
+      "test_auc": 0.84174,
+      "overfit_gap_auc": 0.04396,
+      "test_gini": 0.683481,
+      "test_ks": 0.515785,
+      "test_lift_top10": 4.047344,
+      "test_capture_top10": 0.404734,
+      "test_lift_top20": 3.01963,
+      "test_capture_top20": 0.603926,
+      "test_precision": 0.687737,
+      "test_recall": 0.314088,
+      "test_f1": 0.431233
+    }
+  },
+  "tuning": {
+    "baseline_cv_auc": 0.8342732613527969,
+    "best_cv_auc": 0.836933601003928,
+    "cv_auc_improvement": 0.002660339651131105,
+    "n_trials": 15,
+    "best_params": {
+      "n_estimators": 476,
+      "learning_rate": 0.02270909430094403,
+      "num_leaves": 27,
+      "min_child_samples": 131,
+      "subsample": 0.8,
+      "subsample_freq": 1,
+      "colsample_bytree": 0.6644656464979142,
+      "reg_lambda": 2.5788161477693228,
+      "verbose": -1,
+      "n_jobs": -1
+    },
+    "test_auc_improvement": 0.0025561060911630795
+  },
+  "registry": {
+    "model_name": "bank-attrition",
+    "version": "3",
+    "challenger_alias": "challenger",
+    "promotion": {
+      "model_name": "bank-attrition",
+      "challenger_version": "3",
+      "champion_version_before": "2",
+      "champion_version_after": "3",
+      "gate": {
+        "passed": true,
+        "reasons": []
+      },
+      "promoted": true,
+      "reason": "test_auc: 0.8417 vs champion 0.8398"
+    }
+  },
+  "oot_score_stats": {
+    "oot_score_mean": 0.155984,
+    "oot_score_std": 0.179639,
+    "oot_score_min": 0.002629,
+    "oot_score_max": 0.929752,
+    "oot_score_p10": 0.015024,
+    "oot_score_p25": 0.033827,
+    "oot_score_p50": 0.084406,
+    "oot_score_p75": 0.208916,
+    "oot_score_p90": 0.410307,
+    "oot_score_p99": 0.791589
+  },
+  "batch": {
+    "period": "202408",
+    "n_scored": 14000,
+    "segments": {
+      "bajo": 9289,
+      "medio": 2926,
+      "alto": 1785
+    },
+    "model": {
+      "model_name": "bank-attrition",
+      "model_alias": "champion",
+      "model_version": "3",
+      "run_id": "323ad98542f243a5b8cffc4213cb7936",
+      "model_uri": "models:/bank-attrition@champion"
+    }
+  },
+  "drift": {
+    "estado_global": "estable",
+    "max_psi": 0.0013668931298793467,
+    "n_estable": 150,
+    "n_alerta": 0,
+    "n_critico": 0,
+    "score_psi": 0.0005854625368004884,
+    "score_estado": "estable"
+  },
+  "top_psi": [
+    {
+      "variable": "NRO_ACCES_TOTAL_mean",
+      "psi": 0.00137,
+      "estado": "estable"
+    },
+    {
+      "variable": "RANG_SDO_PASIVO_MENOS0",
+      "psi": 0.00126,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_TOTAL_last_vs_mean",
+      "psi": 0.00097,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_std",
+      "psi": 0.00087,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_TOTAL_std",
+      "psi": 0.00087,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_mean",
+      "psi": 0.00084,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_max",
+      "psi": 0.00079,
+      "estado": "estable"
+    },
+    {
+      "variable": "EDAD",
+      "psi": 0.00078,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ENTID_SSFF_mean",
+      "psi": 0.00073,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_TOTAL_max",
+      "psi": 0.00072,
+      "estado": "estable"
+    }
+  ]
+}
