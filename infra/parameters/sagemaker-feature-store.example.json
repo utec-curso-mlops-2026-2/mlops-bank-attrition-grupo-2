@@ -1,0 +1,6 @@
+[
+  { "ParameterKey": "ProjectName", "ParameterValue": "utec-bank-attrition" },
+  { "ParameterKey": "Env", "ParameterValue": "prod" },
+  { "ParameterKey": "BaseStackName", "ParameterValue": "utec-bank-attrition-base" },
+  { "ParameterKey": "FeatureGroupName", "ParameterValue": "bank-attrition-features" }
+]
