@@ -1,0 +1,36 @@
+# Contexto minimo para las imagenes: pyproject, requirements, src/, config/, docs/, scripts/
+.git
+.github
+.venv
+venv
+**/__pycache__
+**/*.py[cod]
+**/*.egg-info
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+coverage.xml
+htmlcov
+build
+dist
+mlruns
+mlartifacts
+artifacts
+outputs
+reports
+smoke-evidence
+notebooks
+data
+tests
+infra
+docker-compose*.yml
+.env
+.env.*
+*.pem
+*.key
+**/.DS_Store
+.idea
+.vscode
+# docs: solo se necesita el README declarado en pyproject
+docs/infra

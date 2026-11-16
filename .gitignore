@@ -1,0 +1,43 @@
+# Datos y salidas (nunca versionar)
+data/
+outputs/
+mlruns/
+mlartifacts/
+*.db
+*.pkl
+*.joblib
+*.parquet
+
+# Entornos / secretos
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+config/*.local.*
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ipynb_checkpoints/
+
+# Infra (parametros reales con IDs de cuenta/VPC: solo se versionan los *.example.json)
+infra/parameters/*.json
+!infra/parameters/*.example.json
+smoke-evidence/
+evidence/
+reports/
+cdk.out/
+.terraform/
+*.tfstate*
+.DS_Store
