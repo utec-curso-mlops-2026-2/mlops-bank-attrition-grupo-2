@@ -1,0 +1,18 @@
+name: Cambio de modelo / features
+description: Proponer un cambio en features, modelo o umbrales
+labels: [model]
+body:
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Hipótesis
+      description: Qué se espera mejorar y por qué
+    validations:
+      required: true
+  - type: textarea
+    id: metrics
+    attributes:
+      label: Métrica objetivo y criterio de aceptación
+      placeholder: "AUC test >= champion + 0.005, gap <= 0.05, PSI máx < 0.25"
+    validations:
+      required: true

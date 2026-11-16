@@ -1,0 +1,453 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  UTEC Bank Attrition - ONLINE stack. Lambda (container image, FastAPI + Mangum) behind an
+  API Gateway HTTP API (GET /health, GET /model-info, POST /predict) with throttling and access
+  logs. Lambda alias "live" with CodeDeploy traffic shifting (AllAtOnce / Canary / Linear) and
+  automatic rollback on alarms. CloudWatch alarms (5XX, p95 latency, Lambda errors) -> SNS.
+  Requires BASE and MLFLOW stacks (or explicit MLflow parameters).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "Proyecto" }
+        Parameters: [ProjectName, Env, BaseStackName, MlflowStackName]
+      - Label: { default: "Lambda" }
+        Parameters:
+          [ImageTag, MemorySize, TimeoutSeconds, EphemeralStorageMB, ReservedConcurrency, ProvisionedConcurrency]
+      - Label: { default: "Modelo" }
+        Parameters: [ModelName, ModelAlias, MlflowTrackingUri, MlflowAuthSecretArn]
+      - Label: { default: "API" }
+        Parameters: [ThrottlingRateLimit, ThrottlingBurstLimit, PredictAuthorization]
+      - Label: { default: "Despliegue y alarmas" }
+        Parameters: [DeploymentPreference, LatencyP95ThresholdMs, LogRetentionDays]
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: utec-bank-attrition
+  Env:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, prod]
+  BaseStackName:
+    Type: String
+    Default: utec-bank-attrition-base
+  MlflowStackName:
+    Type: String
+    Default: utec-bank-attrition-mlflow
+  ImageTag:
+    Type: String
+    MinLength: 1
+    Description: Tag de la imagen online en ECR (git SHA, lo pasa el workflow de CD).
+  MemorySize:
+    Type: Number
+    Default: 2048
+    MinValue: 512
+    MaxValue: 10240
+  TimeoutSeconds:
+    Type: Number
+    Default: 29
+    MinValue: 3
+    MaxValue: 29
+    Description: Maximo 29 s (limite de integracion de API Gateway HTTP API ~30 s).
+  EphemeralStorageMB:
+    Type: Number
+    Default: 1024
+    MinValue: 512
+    MaxValue: 10240
+  ReservedConcurrency:
+    Type: Number
+    Default: -1
+    MinValue: -1
+    Description: -1 = sin reserva. Un valor bajo (p.ej. 5) limita costo ante abuso.
+  ProvisionedConcurrency:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: 0 = desactivado (recomendado por costo). >0 elimina cold starts en la demo.
+  ModelName:
+    Type: String
+    Default: bank-attrition
+  ModelAlias:
+    Type: String
+    Default: champion
+  MlflowTrackingUri:
+    Type: String
+    Default: ""
+    Description: (Opcional) Override del tracking URI. Vacio = ImportValue del stack MLflow.
+  MlflowAuthSecretArn:
+    Type: String
+    Default: ""
+    Description: (Opcional) ARN del secret (username/password). Vacio = ImportValue del stack MLflow.
+  ThrottlingRateLimit:
+    Type: Number
+    Default: 10
+    Description: Requests/segundo sostenidos en el stage.
+  ThrottlingBurstLimit:
+    Type: Number
+    Default: 20
+  PredictAuthorization:
+    Type: String
+    Default: NONE
+    AllowedValues: [NONE, AWS_IAM]
+    Description: >-
+      AWS_IAM exige firmar las llamadas a POST /predict con SigV4 (HTTP API no soporta API keys).
+      /health y /model-info quedan publicos para el smoke test.
+  DeploymentPreference:
+    Type: String
+    Default: CodeDeployDefault.LambdaAllAtOnce
+    AllowedValues:
+      - CodeDeployDefault.LambdaAllAtOnce
+      - CodeDeployDefault.LambdaCanary10Percent5Minutes
+      - CodeDeployDefault.LambdaCanary10Percent10Minutes
+      - CodeDeployDefault.LambdaLinear10PercentEvery1Minute
+    Description: Estrategia de traffic shifting del alias "live" (Canary = 10% por 5 min, rollback por alarma).
+  LatencyP95ThresholdMs:
+    Type: Number
+    Default: 3000
+  LogRetentionDays:
+    Type: Number
+    Default: 14
+    AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+
+Conditions:
+  UseImportedUri: !Equals [!Ref MlflowTrackingUri, ""]
+  UseImportedSecret: !Equals [!Ref MlflowAuthSecretArn, ""]
+  HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, -1]]
+  HasProvisionedConcurrency: !Not [!Equals [!Ref ProvisionedConcurrency, 0]]
+
+Resources:
+  FunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${ProjectName}-${Env}-online"
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: online-inference
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${FunctionLogGroup.Arn}:*"
+              - Sid: ReadModelArtifactsFallback
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub
+                  - "${BucketArn}/mlflow-artifacts/*"
+                  - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "${ProjectName}-${Env}-online"
+      Description: !Sub "UTEC Bank attrition online inference (image ${ImageTag})"
+      PackageType: Image
+      Architectures: [x86_64]
+      Code:
+        ImageUri: !Sub
+          - "${RepoUri}:${ImageTag}"
+          - RepoUri: { "Fn::ImportValue": !Sub "${BaseStackName}-OnlineRepositoryUri" }
+      ImageConfig:
+        Command: [attrition.serving.lambda_handler.handler]
+      Role: !GetAtt FunctionRole.Arn
+      MemorySize: !Ref MemorySize
+      Timeout: !Ref TimeoutSeconds
+      EphemeralStorage:
+        Size: !Ref EphemeralStorageMB
+      ReservedConcurrentExecutions: !If [HasReservedConcurrency, !Ref ReservedConcurrency, !Ref AWS::NoValue]
+      LoggingConfig:
+        LogGroup: !Ref FunctionLogGroup
+        LogFormat: Text
+      TracingConfig:
+        Mode: PassThrough
+      Environment:
+        Variables:
+          ENV: !Ref Env
+          MODEL_NAME: !Ref ModelName
+          MODEL_ALIAS: !Ref ModelAlias
+          DATA_BUCKET: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketName" }
+          MLFLOW_TRACKING_URI: !If
+            - UseImportedUri
+            - { "Fn::ImportValue": !Sub "${MlflowStackName}-TrackingUri" }
+            - !Ref MlflowTrackingUri
+          # Dynamic references: CloudFormation resuelve el secreto al desplegar; el valor nunca
+          # aparece en la plantilla, en los parametros ni en el repositorio.
+          MLFLOW_TRACKING_USERNAME: !Sub
+            - "{{resolve:secretsmanager:${SecretArn}:SecretString:username}}"
+            - SecretArn: !If
+                - UseImportedSecret
+                - { "Fn::ImportValue": !Sub "${MlflowStackName}-AuthSecretArn" }
+                - !Ref MlflowAuthSecretArn
+          MLFLOW_TRACKING_PASSWORD: !Sub
+            - "{{resolve:secretsmanager:${SecretArn}:SecretString:password}}"
+            - SecretArn: !If
+                - UseImportedSecret
+                - { "Fn::ImportValue": !Sub "${MlflowStackName}-AuthSecretArn" }
+                - !Ref MlflowAuthSecretArn
+          # Solo /tmp es escribible en Lambda: MLflow descarga ahi el modelo.
+          HOME: /tmp
+          TMPDIR: /tmp
+          MPLCONFIGDIR: /tmp/matplotlib
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: ImageTag, Value: !Ref ImageTag }
+
+  # Cada cambio de ImageTag cambia la Description -> CloudFormation crea una version nueva
+  # (las versiones son inmutables). Retain evita borrar la version anterior durante el canary.
+  FunctionVersion:
+    Type: AWS::Lambda::Version
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      FunctionName: !Ref Function
+      Description: !Sub "image ${ImageTag}"
+
+  CodeDeployApplication:
+    Type: AWS::CodeDeploy::Application
+    Properties:
+      ApplicationName: !Sub "${ProjectName}-${Env}-online"
+      ComputePlatform: Lambda
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  CodeDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: codedeploy.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSCodeDeployRoleForLambdaLimited"
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  DeploymentGroup:
+    Type: AWS::CodeDeploy::DeploymentGroup
+    Properties:
+      ApplicationName: !Ref CodeDeployApplication
+      DeploymentGroupName: live
+      ServiceRoleArn: !GetAtt CodeDeployRole.Arn
+      DeploymentConfigName: !Ref DeploymentPreference
+      DeploymentStyle:
+        DeploymentType: BLUE_GREEN
+        DeploymentOption: WITH_TRAFFIC_CONTROL
+      AutoRollbackConfiguration:
+        Enabled: true
+        Events: [DEPLOYMENT_FAILURE, DEPLOYMENT_STOP_ON_ALARM]
+      AlarmConfiguration:
+        Enabled: true
+        Alarms:
+          - Name: !Ref LambdaErrorsAlarm
+          - Name: !Ref Api5xxAlarm
+
+  LiveAlias:
+    Type: AWS::Lambda::Alias
+    UpdatePolicy:
+      CodeDeployLambdaAliasUpdate:
+        ApplicationName: !Ref CodeDeployApplication
+        DeploymentGroupName: !Ref DeploymentGroup
+    Properties:
+      FunctionName: !Ref Function
+      FunctionVersion: !GetAtt FunctionVersion.Version
+      Name: live
+      ProvisionedConcurrencyConfig: !If
+        - HasProvisionedConcurrency
+        - ProvisionedConcurrentExecutions: !Ref ProvisionedConcurrency
+        - !Ref AWS::NoValue
+
+  # ---------------------------------------------------------------- API Gateway (HTTP API)
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub "${ProjectName}-${Env}-api"
+      ProtocolType: HTTP
+      Description: UTEC Bank attrition online scoring API
+      DisableExecuteApiEndpoint: false
+      Tags:
+        Project: !Ref ProjectName
+        Env: !Ref Env
+
+  LambdaIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !Ref LiveAlias
+      PayloadFormatVersion: "2.0"
+      TimeoutInMillis: 29000
+
+  HealthRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /health
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${LambdaIntegration}"
+
+  ModelInfoRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /model-info
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${LambdaIntegration}"
+
+  PredictRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /predict
+      AuthorizationType: !Ref PredictAuthorization
+      Target: !Sub "integrations/${LambdaIntegration}"
+
+  DefaultStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: $default
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingRateLimit: !Ref ThrottlingRateLimit
+        ThrottlingBurstLimit: !Ref ThrottlingBurstLimit
+        DetailedMetricsEnabled: false
+      AccessLogSettings:
+        DestinationArn: { "Fn::ImportValue": !Sub "${BaseStackName}-ApiAccessLogGroupArn" }
+        Format: >-
+          {"requestId":"$context.requestId","ip":"$context.identity.sourceIp",
+          "requestTime":"$context.requestTime","routeKey":"$context.routeKey",
+          "status":"$context.status","latency":"$context.responseLatency",
+          "integrationLatency":"$context.integrationLatency",
+          "integrationError":"$context.integrationErrorMessage","responseLength":"$context.responseLength"}
+      Tags:
+        Project: !Ref ProjectName
+        Env: !Ref Env
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref LiveAlias
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub "arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*"
+
+  # ---------------------------------------------------------------- Alarms
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-api-5xx"
+      AlarmDescription: Respuestas 5XX en la API de scoring online.
+      Namespace: AWS/ApiGateway
+      MetricName: 5xx
+      Dimensions:
+        - { Name: ApiId, Value: !Ref HttpApi }
+        - { Name: Stage, Value: $default }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 5
+      DatapointsToAlarm: 2
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+
+  ApiLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-api-latency-p95"
+      AlarmDescription: !Sub "Latencia p95 de la API > ${LatencyP95ThresholdMs} ms."
+      Namespace: AWS/ApiGateway
+      MetricName: Latency
+      Dimensions:
+        - { Name: ApiId, Value: !Ref HttpApi }
+        - { Name: Stage, Value: $default }
+      ExtendedStatistic: p95
+      Period: 300
+      EvaluationPeriods: 3
+      DatapointsToAlarm: 2
+      Threshold: !Ref LatencyP95ThresholdMs
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+
+  LambdaErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-online-lambda-errors"
+      AlarmDescription: Errores en el alias live de la Lambda (dispara rollback del canary).
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref Function }
+        - { Name: Resource, Value: !Sub "${Function}:live" }
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+
+  LambdaThrottlesAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-online-lambda-throttles"
+      AlarmDescription: La Lambda esta siendo throttled (revisar ReservedConcurrency).
+      Namespace: AWS/Lambda
+      MetricName: Throttles
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref Function }
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+
+Outputs:
+  ApiUrl:
+    Description: URL base de la API (usar como API_URL en smoke_test.sh).
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+    Export: { Name: !Sub "${AWS::StackName}-ApiUrl" }
+  FunctionName:
+    Value: !Ref Function
+    Export: { Name: !Sub "${AWS::StackName}-FunctionName" }
+  LiveAliasArn:
+    Value: !Ref LiveAlias
+  FunctionVersion:
+    Value: !GetAtt FunctionVersion.Version
+  CodeDeployApplicationName:
+    Value: !Ref CodeDeployApplication

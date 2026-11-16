@@ -1,0 +1,211 @@
+name: Train
+
+# Entrenamiento + registro en MLflow y promocion champion/challenger.
+#  - Manual: Actions > Train > Run workflow (period, run_optuna, promote)
+#  - Mensual (bonus B2): solo si la variable de repo RETRAIN_ENABLED == 'true'
+on:
+  workflow_dispatch:
+    inputs:
+      period:
+        description: "Periodo de entrenamiento YYYYMM (carpeta raw/<period>/). Vacio = config.data.train_period"
+        required: false
+        default: ""
+        type: string
+      run_optuna:
+        description: "Ejecutar tuning con Optuna"
+        required: false
+        default: false
+        type: boolean
+      promote:
+        description: "Evaluar challenger vs champion y promover si pasa la compuerta"
+        required: false
+        default: true
+        type: boolean
+  schedule:
+    # Dia 2 de cada mes 11:00 UTC (06:00 America/Lima), despues del batch del dia 1.
+    - cron: "0 11 2 * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: train-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PYTHON_VERSION: "3.12"
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  MODEL_NAME: ${{ vars.MODEL_NAME || 'bank-attrition' }}
+  MODEL_ALIAS: ${{ vars.MODEL_ALIAS || 'champion' }}
+  DATA_BUCKET: ${{ vars.DATA_BUCKET }}
+  DATA_SOURCE: ${{ vars.DATA_BUCKET != '' && 's3' || 'local' }}
+  ENV: ${{ vars.ENV_NAME || 'prod' }}
+  # MLflow (servidor remoto con basic-auth). Los secretos se pasan por env, nunca se imprimen.
+  MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+  MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+  MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+
+jobs:
+  train:
+    name: Train + register
+    if: github.event_name != 'schedule' || vars.RETRAIN_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write   # OIDC -> AWS (lectura de raw/ en S3)
+    outputs:
+      model_version: ${{ steps.info.outputs.latest_version }}
+      run_id: ${{ steps.info.outputs.latest_run_id }}
+      champion_version_before: ${{ steps.info.outputs.alias_version }}
+      period: ${{ steps.cfg.outputs.period }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check required secrets
+        env:
+          HAS_URI: ${{ secrets.MLFLOW_TRACKING_URI != '' }}
+          HAS_ROLE: ${{ secrets.AWS_ROLE_ARN != '' }}
+        run: |
+          [[ "$HAS_URI" == "true" ]] || { echo "::error::Falta el secret MLFLOW_TRACKING_URI"; exit 1; }
+          if [[ "$DATA_SOURCE" == "s3" && "$HAS_ROLE" != "true" ]]; then
+            echo "::error::DATA_BUCKET definido pero falta el secret AWS_ROLE_ARN"; exit 1
+          fi
+
+      - uses: ./.github/actions/setup-python-project
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          extras: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_optuna) && 'tune' || '' }}
+          install-dev-requirements: "false"
+
+      - name: Configure AWS credentials (OIDC)
+        if: env.DATA_SOURCE == 's3'
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: gha-train-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # Periodo de entrenamiento: input manual o config.data.train_period (se valida aqui y en el CLI).
+      - name: Resolve training period
+        id: cfg
+        env:
+          INPUT_PERIOD: ${{ inputs.period }}
+        run: |
+          period="$(echo "${INPUT_PERIOD:-}" | tr -d '[:space:]')"
+          if [[ -z "$period" ]]; then
+            period="$(python -c "from attrition.config import load_config; print(load_config().data.train_period)")"
+          fi
+          [[ "$period" =~ ^[0-9]{6}$ ]] || { echo "::error::period invalido: $period"; exit 1; }
+          echo "period=${period}" >> "$GITHUB_OUTPUT"
+
+      - name: Train
+        env:
+          TUNE_FLAG: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_optuna) && '--tune' || '--no-tune' }}
+          PERIOD: ${{ steps.cfg.outputs.period }}
+        # --no-auto-promote: la promocion champion/challenger es un job aparte (auditable).
+        run: |
+          mkdir -p outputs
+          attrition train "$TUNE_FLAG" --period "$PERIOD" --no-auto-promote --register \
+            --summary-path outputs/train_summary.json
+
+      - name: Model registry info
+        id: info
+        run: python scripts/mlflow_model_info.py --github-output --json outputs/model_info_after_train.json
+
+      - name: Upload training metrics
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: train-metrics-${{ github.run_id }}
+          path: |
+            outputs/*.json
+            outputs/**/*.png
+            outputs/**/*.csv
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Job summary
+        if: always()
+        env:
+          VERSION: ${{ steps.info.outputs.latest_version }}
+          CHAMPION: ${{ steps.info.outputs.alias_version }}
+          PERIOD: ${{ steps.cfg.outputs.period }}
+        run: |
+          {
+            echo "## Entrenamiento"
+            echo "| Campo | Valor |"
+            echo "|---|---|"
+            echo "| Modelo | \`${MODEL_NAME}\` |"
+            echo "| Periodo | ${PERIOD:-n/a} |"
+            echo "| Nueva version (challenger) | ${VERSION:-n/a} |"
+            echo "| Champion actual | ${CHAMPION:-ninguno} |"
+            echo ""
+            if [[ -f outputs/train_summary.json ]]; then
+              echo "<details><summary>train_summary.json</summary>"
+              echo ""
+              echo '```json'
+              head -c 6000 outputs/train_summary.json
+              echo ""
+              echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: Promote (champion/challenger)
+    needs: train
+    if: >-
+      needs.train.result == 'success' &&
+      (github.event_name == 'schedule' || inputs.promote)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      champion_version: ${{ steps.after.outputs.alias_version }}
+      promoted: ${{ steps.after.outputs.alias_version == needs.train.outputs.model_version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-python-project
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          extras: ""
+          install-dev-requirements: "false"
+
+      - name: Promote
+        env:
+          CANDIDATE: ${{ needs.train.outputs.model_version }}
+        run: |
+          mkdir -p outputs
+          attrition promote --version "$CANDIDATE" | tee outputs/promote_result.json
+
+      - name: Registry info after promotion
+        id: after
+        run: python scripts/mlflow_model_info.py --github-output --json outputs/model_info_after_promote.json
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: promote-result-${{ github.run_id }}
+          path: outputs/*.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Job summary
+        if: always()
+        env:
+          CANDIDATE: ${{ needs.train.outputs.model_version }}
+          BEFORE: ${{ needs.train.outputs.champion_version_before }}
+          AFTER: ${{ steps.after.outputs.alias_version }}
+        run: |
+          {
+            echo "## Promocion champion/challenger"
+            echo "| Champion antes | Candidato | Champion despues | Resultado |"
+            echo "|---|---|---|---|"
+            if [[ "$AFTER" == "$CANDIDATE" ]]; then r="PROMOVIDO"; else r="se mantiene champion"; fi
+            echo "| ${BEFORE:-ninguno} | ${CANDIDATE} | ${AFTER:-n/a} | ${r} |"
+            echo ""
+            echo "La API online y el batch cargan \`models:/${MODEL_NAME}@${MODEL_ALIAS}\` en runtime: no requiere redeploy."
+          } >> "$GITHUB_STEP_SUMMARY"

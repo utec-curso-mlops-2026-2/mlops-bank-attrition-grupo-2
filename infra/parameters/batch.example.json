@@ -1,0 +1,78 @@
+[
+  {
+    "ParameterKey": "ProjectName",
+    "ParameterValue": "utec-bank-attrition"
+  },
+  {
+    "ParameterKey": "Env",
+    "ParameterValue": "prod"
+  },
+  {
+    "ParameterKey": "BaseStackName",
+    "ParameterValue": "utec-bank-attrition-base"
+  },
+  {
+    "ParameterKey": "MlflowStackName",
+    "ParameterValue": "utec-bank-attrition-mlflow"
+  },
+  {
+    "ParameterKey": "ImageTag",
+    "ParameterValue": "REPLACE_WITH_GIT_SHA"
+  },
+  {
+    "ParameterKey": "TaskCpu",
+    "ParameterValue": "1024"
+  },
+  {
+    "ParameterKey": "TaskMemory",
+    "ParameterValue": "2048"
+  },
+  {
+    "ParameterKey": "VpcId",
+    "ParameterValue": "vpc-0123456789abcdef0"
+  },
+  {
+    "ParameterKey": "SubnetIds",
+    "ParameterValue": "subnet-0123456789abcdef0,subnet-0fedcba9876543210"
+  },
+  {
+    "ParameterKey": "AssignPublicIp",
+    "ParameterValue": "ENABLED"
+  },
+  {
+    "ParameterKey": "ModelName",
+    "ParameterValue": "bank-attrition"
+  },
+  {
+    "ParameterKey": "ModelAlias",
+    "ParameterValue": "champion"
+  },
+  {
+    "ParameterKey": "ScheduleExpression",
+    "ParameterValue": "cron(0 6 1 * ? *)"
+  },
+  {
+    "ParameterKey": "ScheduleTimezone",
+    "ParameterValue": "America/Lima"
+  },
+  {
+    "ParameterKey": "ScheduleState",
+    "ParameterValue": "ENABLED"
+  },
+  {
+    "ParameterKey": "PsiAlarmThreshold",
+    "ParameterValue": "0.25"
+  },
+  {
+    "ParameterKey": "PublishMetrics",
+    "ParameterValue": "true"
+  },
+  {
+    "ParameterKey": "MetricsNamespace",
+    "ParameterValue": "UTEC/BankAttrition"
+  },
+  {
+    "ParameterKey": "DriftMetricName",
+    "ParameterValue": "max_psi"
+  }
+]

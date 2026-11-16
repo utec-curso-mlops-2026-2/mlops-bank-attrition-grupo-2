@@ -1,0 +1,408 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  UTEC Bank Attrition - MLFLOW stack. MLflow Tracking Server + Model Registry on a small EC2
+  instance (SQLite backend with periodic backup to S3, artifacts proxied to S3 via
+  --artifacts-destination), MLflow basic-auth with admin password in Secrets Manager,
+  Elastic IP for a stable tracking URI and a security group restricted by CIDR.
+  Requires the BASE stack. Alternative: SageMaker managed MLflow (see docs/infra/DEPLOY.md).
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "Proyecto" }
+        Parameters: [ProjectName, Env, BaseStackName]
+      - Label: { default: "Instancia" }
+        Parameters: [InstanceType, LatestAmiId, VolumeSizeGiB, KeyPairName]
+      - Label: { default: "Red" }
+        Parameters: [VpcId, SubnetId, AllowedCidr, MlflowPort]
+      - Label: { default: "MLflow" }
+        Parameters: [MlflowVersion, MlflowAdminUsername, BackupIntervalMinutes]
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: utec-bank-attrition
+  Env:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, prod]
+  BaseStackName:
+    Type: String
+    Default: utec-bank-attrition-base
+    Description: Nombre del stack base (para ImportValue).
+  InstanceType:
+    Type: String
+    Default: t3.small
+    AllowedValues: [t3.small, t3.medium, t4g.small, t4g.medium]
+    Description: "Si usas t4g.* cambia LatestAmiId a la AMI arm64."
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: >-
+      AMI Amazon Linux 2023 (x86_64). Para t4g usar
+      /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+  VolumeSizeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 8
+    MaxValue: 100
+  KeyPairName:
+    Type: String
+    Default: ""
+    Description: (Opcional) Key pair para SSH. Recomendado dejar vacio y usar SSM Session Manager.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet PUBLICA (con ruta a Internet Gateway).
+  AllowedCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    AllowedPattern: "^(\\d{1,3}\\.){3}\\d{1,3}/\\d{1,2}$"
+    Description: >-
+      CIDR autorizado para el puerto de MLflow. Restringelo a tu IP (x.x.x.x/32) cuando sea
+      posible; GitHub-hosted runners y Lambda (sin VPC) usan IPs publicas variables, por eso el
+      acceso real se protege con basic-auth.
+  MlflowPort:
+    Type: Number
+    Default: 5000
+  MlflowVersion:
+    Type: String
+    Default: "3.18.0"
+    AllowedPattern: "^\\d+\\.\\d+\\.\\d+$"
+    Description: Version fija de mlflow (debe ser >= a la del cliente en requirements.txt).
+  MlflowAdminUsername:
+    Type: String
+    Default: mlflow-admin
+    AllowedPattern: "^[a-zA-Z0-9_.-]{3,32}$"
+  BackupIntervalMinutes:
+    Type: Number
+    Default: 15
+    MinValue: 5
+    Description: Cada cuantos minutos se respalda la BD SQLite a s3://<bucket>/mlflow-backups/.
+
+Conditions:
+  HasKeyPair: !Not [!Equals [!Ref KeyPairName, ""]]
+
+Resources:
+  AuthSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Description: Credenciales basic-auth del MLflow tracking server (username/password).
+      GenerateSecretString:
+        SecretStringTemplate: !Sub '{"username":"${MlflowAdminUsername}"}'
+        GenerateStringKey: password
+        PasswordLength: 32
+        ExcludePunctuation: true
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: MLflow tracking server
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref MlflowPort
+          ToPort: !Ref MlflowPort
+          CidrIp: !Ref AllowedCidr
+          Description: MLflow UI/API (basic-auth)
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS (S3, Secrets Manager, PyPI, SSM)
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP (repositorios dnf)
+      Tags:
+        - { Key: Name, Value: !Sub "${ProjectName}-${Env}-mlflow" }
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: mlflow-artifacts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListArtifactPrefixes
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource:
+                  Fn::ImportValue: !Sub "${BaseStackName}-DataBucketArn"
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - mlflow-artifacts
+                      - mlflow-artifacts/*
+                      - mlflow-backups
+                      - mlflow-backups/*
+              - Sid: ReadWriteArtifactPrefixes
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub
+                    - "${BucketArn}/mlflow-artifacts/*"
+                    - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+                  - !Sub
+                    - "${BucketArn}/mlflow-backups/*"
+                    - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+              - Sid: ReadAuthSecret
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Ref AuthSecret
+              - Sid: WriteLogs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogStreams
+                Resource: !Sub
+                  - "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroup}:*"
+                  - LogGroup: { "Fn::ImportValue": !Sub "${BaseStackName}-MlflowLogGroupName" }
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      Roles: [!Ref InstanceRole]
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: Name, Value: !Sub "${ProjectName}-${Env}-mlflow" }
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  Instance:
+    Type: AWS::EC2::Instance
+    CreationPolicy:
+      ResourceSignal:
+        Timeout: PT20M
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      KeyName: !If [HasKeyPair, !Ref KeyPairName, !Ref AWS::NoValue]
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: !Ref VolumeSizeGiB
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          SubnetId: !Ref SubnetId
+          GroupSet: [!Ref SecurityGroup]
+          AssociatePublicIpAddress: true
+      Tags:
+        - { Key: Name, Value: !Sub "${ProjectName}-${Env}-mlflow" }
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+      UserData:
+        Fn::Base64: !Sub
+          - |
+            #!/bin/bash
+            set -euo pipefail
+            exec > >(tee /var/log/mlflow-bootstrap.log) 2>&1
+
+            BUCKET="${Bucket}"
+            REGION="${AWS::Region}"
+            SECRET_ID="${AuthSecret}"
+            PUBLIC_IP="${ElasticIp}"
+            PORT="${MlflowPort}"
+
+            dnf install -y python3.11 python3.11-pip sqlite jq aws-cli amazon-cloudwatch-agent aws-cfn-bootstrap
+            trap '/opt/aws/bin/cfn-signal -e 1 --stack "${AWS::StackName}" --resource Instance --region "$REGION"' ERR
+
+            id mlflow &>/dev/null || useradd --system --home-dir /opt/mlflow --shell /sbin/nologin mlflow
+            mkdir -p /opt/mlflow/data /etc/mlflow
+            python3.11 -m venv /opt/mlflow/venv
+            /opt/mlflow/venv/bin/pip install --no-cache-dir --upgrade pip
+            /opt/mlflow/venv/bin/pip install --no-cache-dir "mlflow[auth]==${MlflowVersion}" "boto3>=1.34"
+
+            # Restaurar backups previos (permite borrar/recrear el stack sin perder el registry).
+            aws s3 cp "s3://$BUCKET/mlflow-backups/mlflow.db" /opt/mlflow/data/mlflow.db --region "$REGION" || true
+            # basic_auth.db NO se restaura: el admin se recrea con el password actual del secret.
+
+            SECRET_JSON=$(aws secretsmanager get-secret-value --secret-id "$SECRET_ID" --region "$REGION" --query SecretString --output text)
+            ADMIN_USER=$(echo "$SECRET_JSON" | jq -r .username)
+            ADMIN_PASS=$(echo "$SECRET_JSON" | jq -r .password)
+            FLASK_KEY=$(openssl rand -hex 32)
+
+            cat > /etc/mlflow/basic_auth.ini <<INI
+            [mlflow]
+            default_permission = READ
+            database_uri = sqlite:////opt/mlflow/data/basic_auth.db
+            admin_username = $ADMIN_USER
+            authorization_function = mlflow.server.auth:authenticate_request_basic_auth
+            INI
+
+            cat > /etc/mlflow/mlflow.env <<ENV
+            MLFLOW_AUTH_CONFIG_PATH=/etc/mlflow/basic_auth.ini
+            MLFLOW_AUTH_ADMIN_PASSWORD=$ADMIN_PASS
+            MLFLOW_FLASK_SERVER_SECRET_KEY=$FLASK_KEY
+            MLFLOW_SERVER_ALLOWED_HOSTS=$PUBLIC_IP,$PUBLIC_IP:$PORT,localhost,localhost:$PORT,127.0.0.1,127.0.0.1:$PORT
+            AWS_DEFAULT_REGION=$REGION
+            ENV
+            chmod 600 /etc/mlflow/mlflow.env /etc/mlflow/basic_auth.ini
+            chown -R mlflow:mlflow /opt/mlflow /etc/mlflow
+
+            cat > /etc/systemd/system/mlflow.service <<UNIT
+            [Unit]
+            Description=MLflow Tracking Server
+            After=network-online.target
+            Wants=network-online.target
+
+            [Service]
+            User=mlflow
+            Group=mlflow
+            WorkingDirectory=/opt/mlflow
+            EnvironmentFile=/etc/mlflow/mlflow.env
+            ExecStart=/opt/mlflow/venv/bin/mlflow server \
+              --host 0.0.0.0 --port $PORT \
+              --backend-store-uri sqlite:////opt/mlflow/data/mlflow.db \
+              --artifacts-destination s3://$BUCKET/mlflow-artifacts \
+              --serve-artifacts \
+              --app-name basic-auth \
+              --workers 2
+            Restart=always
+            RestartSec=5
+
+            [Install]
+            WantedBy=multi-user.target
+            UNIT
+
+            cat > /usr/local/bin/mlflow-backup.sh <<'BACKUP'
+            #!/bin/bash
+            set -euo pipefail
+            BUCKET="$1"; REGION="$2"
+            for db in mlflow; do
+              if [ -f "/opt/mlflow/data/$db.db" ]; then
+                sqlite3 "/opt/mlflow/data/$db.db" ".backup /tmp/$db.bak"
+                aws s3 cp "/tmp/$db.bak" "s3://$BUCKET/mlflow-backups/$db.db" --region "$REGION" --only-show-errors
+                rm -f "/tmp/$db.bak"
+              fi
+            done
+            BACKUP
+            chmod 755 /usr/local/bin/mlflow-backup.sh
+
+            cat > /etc/systemd/system/mlflow-backup.service <<UNIT
+            [Unit]
+            Description=Backup MLflow SQLite DBs to S3
+            [Service]
+            Type=oneshot
+            User=mlflow
+            ExecStart=/usr/local/bin/mlflow-backup.sh $BUCKET $REGION
+            UNIT
+
+            cat > /etc/systemd/system/mlflow-backup.timer <<UNIT
+            [Unit]
+            Description=Periodic MLflow backup
+            [Timer]
+            OnBootSec=10min
+            OnUnitActiveSec=${BackupIntervalMinutes}min
+            [Install]
+            WantedBy=timers.target
+            UNIT
+
+            # Envio de logs de systemd a CloudWatch (log group creado en el stack base).
+            cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<CWA
+            {"logs":{"logs_collected":{"files":{"collect_list":[
+              {"file_path":"/var/log/mlflow-bootstrap.log","log_group_name":"${LogGroup}","log_stream_name":"{instance_id}/bootstrap"},
+              {"file_path":"/var/log/mlflow.log","log_group_name":"${LogGroup}","log_stream_name":"{instance_id}/server"}
+            ]}}}}
+            CWA
+            mkdir -p /etc/systemd/system/mlflow.service.d
+            cat > /etc/systemd/system/mlflow.service.d/logging.conf <<UNIT
+            [Service]
+            StandardOutput=append:/var/log/mlflow.log
+            StandardError=append:/var/log/mlflow.log
+            UNIT
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -s \
+              -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json || true
+
+            systemctl daemon-reload
+            systemctl enable --now mlflow.service mlflow-backup.timer
+
+            # Esperar a que el server responda antes de senalizar a CloudFormation.
+            ok=1
+            for _ in $(seq 1 60); do
+              if curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null; then ok=0; break; fi
+              sleep 5
+            done
+            TOKEN=$(curl -sX PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 300")
+            INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+            trap - ERR
+            echo "instance=$INSTANCE_ID health_ok=$ok"
+            /opt/aws/bin/cfn-signal -e "$ok" --stack "${AWS::StackName}" --resource Instance --region "$REGION"
+          - Bucket: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketName" }
+            LogGroup: { "Fn::ImportValue": !Sub "${BaseStackName}-MlflowLogGroupName" }
+
+  EipAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt ElasticIp.AllocationId
+      InstanceId: !Ref Instance
+
+  InstanceStatusAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-mlflow-status-check"
+      AlarmDescription: El servidor MLflow fallo el status check de EC2.
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Dimensions:
+        - { Name: InstanceId, Value: !Ref Instance }
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - Fn::ImportValue: !Sub "${BaseStackName}-AlertsTopicArn"
+
+Outputs:
+  TrackingUri:
+    Description: Valor para MLFLOW_TRACKING_URI (secret/var en GitHub).
+    Value: !Sub "http://${ElasticIp}:${MlflowPort}"
+    Export: { Name: !Sub "${AWS::StackName}-TrackingUri" }
+  AuthSecretArn:
+    Description: Secret con username/password de MLflow (usado por batch y online).
+    Value: !Ref AuthSecret
+    Export: { Name: !Sub "${AWS::StackName}-AuthSecretArn" }
+  InstanceId:
+    Value: !Ref Instance
+    Export: { Name: !Sub "${AWS::StackName}-InstanceId" }
+  PublicIp:
+    Value: !Ref ElasticIp

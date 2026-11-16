@@ -1,0 +1,14 @@
+[
+  { "ParameterKey": "ProjectName", "ParameterValue": "utec-bank-attrition" },
+  { "ParameterKey": "Env", "ParameterValue": "prod" },
+  { "ParameterKey": "BaseStackName", "ParameterValue": "utec-bank-attrition-base" },
+  { "ParameterKey": "InstanceType", "ParameterValue": "t3.small" },
+  { "ParameterKey": "VpcId", "ParameterValue": "vpc-0123456789abcdef0" },
+  { "ParameterKey": "SubnetId", "ParameterValue": "subnet-0123456789abcdef0" },
+  { "ParameterKey": "AllowedCidr", "ParameterValue": "0.0.0.0/0" },
+  { "ParameterKey": "MlflowPort", "ParameterValue": "5000" },
+  { "ParameterKey": "MlflowVersion", "ParameterValue": "3.18.0" },
+  { "ParameterKey": "MlflowAdminUsername", "ParameterValue": "mlflow-admin" },
+  { "ParameterKey": "KeyPairName", "ParameterValue": "" },
+  { "ParameterKey": "BackupIntervalMinutes", "ParameterValue": "15" }
+]

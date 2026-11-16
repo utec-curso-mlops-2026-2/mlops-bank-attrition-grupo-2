@@ -1,0 +1,108 @@
+# Entorno local completo SIN AWS: almacenamiento S3-compatible + MLflow + API online (+ batch opcional).
+#   make compose-up                                              # s3 + mlflow + api
+#   MLFLOW_TRACKING_URI=http://localhost:5000 attrition train    # entrenar/registrar desde el host
+#   docker compose --profile batch run --rm batch                # batch scoring (PERIOD=auto)
+#   curl localhost:8080/health
+# Nota: MinIO dejo de publicar imagenes community en Docker Hub (oct-2025); por eso se usa
+# SeaweedFS (API S3, Apache-2.0). Para usar otra imagen: S3_IMAGE=... y ajustar `command`.
+name: attrition
+
+x-s3-env: &s3-env
+  AWS_ACCESS_KEY_ID: local
+  AWS_SECRET_ACCESS_KEY: local-secret
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_REGION: us-east-1
+  AWS_ENDPOINT_URL_S3: http://s3:8333
+  MLFLOW_S3_ENDPOINT_URL: http://s3:8333
+
+services:
+  s3:
+    image: ${S3_IMAGE:-chrislusf/seaweedfs:4.51}
+    command: server -dir=/data -s3 -s3.port=8333 -volume.max=0 -master.volumeSizeLimitMB=256 -ip.bind=0.0.0.0
+    ports:
+      - "8333:8333"   # API S3 (sin autenticacion: solo para desarrollo local)
+    volumes:
+      - s3-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9333/cluster/status || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  mlflow:
+    build:
+      context: .
+      dockerfile: docker/mlflow.Dockerfile
+      args:
+        MLFLOW_VERSION: ${MLFLOW_VERSION:-3.18.0}
+    image: attrition-mlflow:local
+    depends_on:
+      s3:
+        condition: service_healthy
+    environment:
+      <<: *s3-env
+      LOCAL_BUCKET: ${LOCAL_BUCKET:-attrition-local}
+      MLFLOW_SERVER_ALLOWED_HOSTS: "localhost,localhost:*,127.0.0.1,127.0.0.1:*,mlflow,mlflow:*"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        python /opt/init/local_s3_init.py &&
+        exec mlflow server --host 0.0.0.0 --port 5000
+        --backend-store-uri sqlite:////mlflow/mlflow.db
+        --artifacts-destination "s3://$${LOCAL_BUCKET}/mlflow-artifacts"
+        --serve-artifacts
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow-db:/mlflow
+      - ./scripts/local_s3_init.py:/opt/init/local_s3_init.py:ro
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/online.Dockerfile
+    image: attrition-online:local
+    platform: linux/amd64
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    # La imagen es de Lambda; en local se sirve la misma app FastAPI con uvicorn.
+    entrypoint: ["python3", "-m", "uvicorn", "attrition.serving.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      <<: *s3-env
+      PYTHONPATH: /var/task
+      ENV: local
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_NAME: ${MODEL_NAME:-bank-attrition}
+      MODEL_ALIAS: ${MODEL_ALIAS:-champion}
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  batch:
+    profiles: ["batch"]
+    build:
+      context: .
+      dockerfile: docker/batch.Dockerfile
+    image: attrition-batch:local
+    platform: linux/amd64
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    environment:
+      <<: *s3-env
+      ENV: local
+      PERIOD: ${PERIOD:-auto}
+      DATA_SOURCE: s3
+      SCORING_OUTPUT: s3
+      DATA_BUCKET: ${LOCAL_BUCKET:-attrition-local}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MODEL_NAME: ${MODEL_NAME:-bank-attrition}
+      MODEL_ALIAS: ${MODEL_ALIAS:-champion}
+      CLOUDWATCH_METRICS_ENABLED: "false"
+
+volumes:
+  s3-data:
+  mlflow-db:
