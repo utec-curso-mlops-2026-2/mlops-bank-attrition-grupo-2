@@ -1,0 +1,54 @@
+name: Setup Python project
+description: >-
+  Instala Python con cache de pip y el paquete `attrition` (src layout) con los extras pedidos.
+  Usa requirements.txt / requirements-dev.txt si existen (versiones fijadas) y luego `pip install -e .[extras]`.
+inputs:
+  python-version:
+    description: Version de Python
+    required: false
+    default: "3.12"
+  extras:
+    description: Extras del paquete separados por coma (p.ej. "dev" o "tune,serve"). Vacio = ninguno.
+    required: false
+    default: "dev"
+  install-dev-requirements:
+    description: Instalar requirements-dev.txt si existe
+    required: false
+    default: "true"
+outputs:
+  python-version:
+    description: Version de Python instalada
+    value: ${{ steps.py.outputs.python-version }}
+runs:
+  using: composite
+  steps:
+    - id: py
+      uses: actions/setup-python@v6
+      with:
+        python-version: ${{ inputs.python-version }}
+        cache: pip
+        cache-dependency-path: |
+          pyproject.toml
+          requirements*.txt
+
+    - name: Install package
+      shell: bash
+      env:
+        EXTRAS: ${{ inputs.extras }}
+        INSTALL_DEV: ${{ inputs.install-dev-requirements }}
+      run: |
+        set -euo pipefail
+        python -m pip install --upgrade pip wheel
+        if [[ -f requirements.txt ]]; then
+          pip install -r requirements.txt
+        fi
+        if [[ "$INSTALL_DEV" == "true" && -f requirements-dev.txt ]]; then
+          pip install -r requirements-dev.txt
+        fi
+        if [[ -n "$EXTRAS" ]]; then
+          pip install -e ".[${EXTRAS}]"
+        else
+          pip install -e .
+        fi
+        pip --version
+        python -c "import attrition, sys; print('attrition', getattr(attrition, '__version__', '?'), 'python', sys.version.split()[0])"
