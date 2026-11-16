@@ -1,0 +1,260 @@
+name: CD
+
+# Build & push de imagenes (batch, online) a ECR con tag = git SHA, despliegue de los stacks
+# CloudFormation batch + online con ese tag y smoke test del endpoint online.
+# El job de deploy usa el environment "production" (required reviewers = aprobacion manual).
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "notebooks/**"
+  workflow_dispatch:
+    inputs:
+      deploy_batch:
+        description: "Desplegar stack batch"
+        type: boolean
+        default: true
+      deploy_online:
+        description: "Desplegar stack online"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  PROJECT_NAME: ${{ vars.PROJECT_NAME || 'utec-bank-attrition' }}
+  ENV_NAME: ${{ vars.ENV_NAME || 'prod' }}
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  build:
+    name: Build & push ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image: batch
+            repository_var: ECR_BATCH_REPOSITORY
+          - image: online
+            repository_var: ECR_ONLINE_REPOSITORY
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: gha-build-${{ matrix.image }}-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+        with:
+          mask-password: "true"
+
+      - name: Resolve image
+        id: img
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPOSITORY: ${{ vars[matrix.repository_var] || format('{0}-{1}', vars.PROJECT_NAME || 'utec-bank-attrition', matrix.image) }}
+        run: |
+          echo "uri=${REGISTRY}/${REPOSITORY}:${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+          # Los repos son IMMUTABLE: si el tag ya existe (re-run), no se vuelve a construir.
+          if aws ecr describe-images --repository-name "$REPOSITORY" --image-ids imageTag="$IMAGE_TAG" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.img.outputs.exists == 'false'
+
+      - name: Build & push
+        if: steps.img.outputs.exists == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/${{ matrix.image }}.Dockerfile
+          platforms: linux/amd64
+          push: true
+          # Lambda exige manifiesto Docker v2 / OCI simple: sin attestations.
+          provenance: false
+          sbom: false
+          tags: ${{ steps.img.outputs.uri }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Summary
+        env:
+          URI: ${{ steps.img.outputs.uri }}
+          EXISTS: ${{ steps.img.outputs.exists }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          echo "- \`${IMAGE}\` -> \`${URI}\` (ya existia: ${EXISTS})" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy CloudFormation (production)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: ${{ steps.outputs.outputs.api_url }}
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      api_url: ${{ steps.outputs.outputs.api_url }}
+    env:
+      BASE_STACK: ${{ vars.BASE_STACK_NAME || format('{0}-base', vars.PROJECT_NAME || 'utec-bank-attrition') }}
+      MLFLOW_STACK: ${{ vars.MLFLOW_STACK_NAME || format('{0}-mlflow', vars.PROJECT_NAME || 'utec-bank-attrition') }}
+      BATCH_STACK: ${{ vars.BATCH_STACK_NAME || format('{0}-batch', vars.PROJECT_NAME || 'utec-bank-attrition') }}
+      ONLINE_STACK: ${{ vars.ONLINE_STACK_NAME || format('{0}-online', vars.PROJECT_NAME || 'utec-bank-attrition') }}
+      VPC_ID: ${{ vars.VPC_ID }}
+      SUBNET_IDS: ${{ vars.SUBNET_IDS }}
+      MODEL_NAME: ${{ vars.MODEL_NAME || 'bank-attrition' }}
+      MODEL_ALIAS: ${{ vars.MODEL_ALIAS || 'champion' }}
+      BATCH_SCHEDULE_STATE: ${{ vars.BATCH_SCHEDULE_STATE || 'ENABLED' }}
+      ONLINE_DEPLOYMENT_PREFERENCE: ${{ vars.ONLINE_DEPLOYMENT_PREFERENCE || 'CodeDeployDefault.LambdaCanary10Percent5Minutes' }}
+      CFN_ROLE_ARN: ${{ secrets.CFN_EXECUTION_ROLE_ARN }}
+      DEPLOY_BATCH: ${{ github.event_name == 'push' || inputs.deploy_batch }}
+      DEPLOY_ONLINE: ${{ github.event_name == 'push' || inputs.deploy_online }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: gha-deploy-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Check configuration
+        run: |
+          missing=0
+          for v in VPC_ID SUBNET_IDS CFN_ROLE_ARN; do
+            if [[ -z "${!v}" ]]; then echo "::error::Falta configurar ${v} (vars/secrets del repo)"; missing=1; fi
+          done
+          exit "$missing"
+
+      - name: Deploy batch stack
+        if: env.DEPLOY_BATCH == 'true'
+        run: |
+          aws cloudformation deploy \
+            --stack-name "$BATCH_STACK" \
+            --template-file infra/cloudformation/batch.yaml \
+            --role-arn "$CFN_ROLE_ARN" \
+            --capabilities CAPABILITY_IAM \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides \
+              ProjectName="$PROJECT_NAME" Env="$ENV_NAME" \
+              BaseStackName="$BASE_STACK" MlflowStackName="$MLFLOW_STACK" \
+              ImageTag="$IMAGE_TAG" VpcId="$VPC_ID" SubnetIds="$SUBNET_IDS" \
+              ModelName="$MODEL_NAME" ModelAlias="$MODEL_ALIAS" ScheduleState="$BATCH_SCHEDULE_STATE" \
+            --tags Project="$PROJECT_NAME" Env="$ENV_NAME" GitSha="$IMAGE_TAG"
+
+      - name: Deploy online stack
+        if: env.DEPLOY_ONLINE == 'true'
+        run: |
+          aws cloudformation deploy \
+            --stack-name "$ONLINE_STACK" \
+            --template-file infra/cloudformation/online.yaml \
+            --role-arn "$CFN_ROLE_ARN" \
+            --capabilities CAPABILITY_IAM \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides \
+              ProjectName="$PROJECT_NAME" Env="$ENV_NAME" \
+              BaseStackName="$BASE_STACK" MlflowStackName="$MLFLOW_STACK" \
+              ImageTag="$IMAGE_TAG" ModelName="$MODEL_NAME" ModelAlias="$MODEL_ALIAS" \
+              DeploymentPreference="$ONLINE_DEPLOYMENT_PREFERENCE" \
+            --tags Project="$PROJECT_NAME" Env="$ENV_NAME" GitSha="$IMAGE_TAG"
+
+      - name: Stack outputs
+        id: outputs
+        run: |
+          api_url=$(aws cloudformation describe-stacks --stack-name "$ONLINE_STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text 2>/dev/null || true)
+          echo "api_url=${api_url}" >> "$GITHUB_OUTPUT"
+          mkdir -p evidence
+          for s in "$BATCH_STACK" "$ONLINE_STACK"; do
+            aws cloudformation describe-stacks --stack-name "$s" \
+              --query "Stacks[0].{Stack:StackName,Status:StackStatus,Updated:LastUpdatedTime,Outputs:Outputs}" \
+              --output json > "evidence/${s}.json" 2>/dev/null || true
+          done
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: deploy-evidence-${{ github.run_id }}
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Summary
+        env:
+          API_URL: ${{ steps.outputs.outputs.api_url }}
+        run: |
+          {
+            echo "## Deploy production"
+            echo "- Imagen: \`${IMAGE_TAG}\`"
+            echo "- Batch stack: \`${BATCH_STACK}\` (desplegado: ${DEPLOY_BATCH})"
+            echo "- Online stack: \`${ONLINE_STACK}\` (desplegado: ${DEPLOY_ONLINE}, estrategia ${ONLINE_DEPLOYMENT_PREFERENCE})"
+            echo "- API: ${API_URL:-n/a}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  smoke-test:
+    name: Smoke test online
+    needs: deploy
+    if: needs.deploy.outputs.api_url != '' && needs.deploy.outputs.api_url != 'None'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Smoke test (/health, /model-info, /predict)
+        env:
+          API_URL: ${{ needs.deploy.outputs.api_url }}
+          SMOKE_OUT_DIR: smoke-evidence
+          RETRIES: "12"
+        run: ./scripts/smoke_test.sh examples/request.json
+
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: smoke-evidence-${{ github.run_id }}
+          path: smoke-evidence/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Smoke test"
+            if [[ -f smoke-evidence/result.txt ]]; then
+              echo '```'; cat smoke-evidence/result.txt; echo '```'
+            fi
+            if [[ -f smoke-evidence/predict.json ]]; then
+              echo "<details><summary>/predict</summary>"; echo ""
+              echo '```json'; head -c 4000 smoke-evidence/predict.json; echo ""; echo '```'
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
