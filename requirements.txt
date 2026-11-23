@@ -10,7 +10,7 @@ cloudpickle==3.1.2
 pydantic==2.14.3
 pyyaml==6.0.3
 typer==0.29.1
-boto3==1.44.3
+boto3==1.44.8
 matplotlib==3.11.2
 # serving
 fastapi==0.163.1
