@@ -7,13 +7,13 @@ scipy==1.18.1
 lightgbm==4.7.0
 mlflow==3.18.0
 cloudpickle==3.1.2
-pydantic==2.14.3
+pydantic==2.14.4
 pyyaml==6.0.3
 typer==0.29.1
 boto3==1.44.3
 matplotlib==3.11.2
 # serving
-fastapi==0.163.1
+fastapi==0.165.0
 uvicorn==0.54.0
 mangum==0.22.0
 # tuning (bonus)
