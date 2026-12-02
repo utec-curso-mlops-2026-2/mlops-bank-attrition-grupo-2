@@ -24,7 +24,7 @@ fail() { echo "SMOKE TEST FAILED: $*" >&2; exit 1; }
 
 request() { # method path outfile [data-file]
   local method="$1" path="$2" out="$3" data="${4:-}"
-  local -a opts=(-sS -o "$out" -w '%{http_code} %{time_total}' -X "$method" --max-time 60)
+  local -a opts=(-sS -o "$out" -w '%{http_code} %{time_total}\n' -X "$method" --max-time 60)
   if [[ -n "$data" ]]; then
     opts+=(-H 'Content-Type: application/json' --data-binary "@${data}")
     if [[ "${SIGV4:-false}" == "true" ]]; then
@@ -39,7 +39,9 @@ request() { # method path outfile [data-file]
 echo "==> GET ${API_URL}/health"
 status=""
 for i in $(seq 1 "$RETRIES"); do
-  read -r status latency < <(request GET /health "$OUT_DIR/health.json" || echo "000 0")
+  # `|| true`: read devuelve 1 si no hay newline final; con set -e eso mataria el script.
+  read -r status latency < <(request GET /health "$OUT_DIR/health.json" || echo "000 0") || true
+  status="${status:-000}"; latency="${latency:-0}"
   echo "   intento $i: HTTP $status (${latency}s)"
   [[ "$status" == "200" ]] && break
   sleep $((i * 3))
@@ -47,12 +49,12 @@ done
 [[ "$status" == "200" ]] || fail "/health devolvio HTTP $status"
 
 echo "==> GET ${API_URL}/model-info"
-read -r status latency < <(request GET /model-info "$OUT_DIR/model-info.json")
+read -r status latency < <(request GET /model-info "$OUT_DIR/model-info.json" || echo "000 0") || true
 echo "   HTTP $status (${latency}s)"
 [[ "$status" == "200" ]] || fail "/model-info devolvio HTTP $status"
 
 echo "==> POST ${API_URL}/predict ($REQUEST_FILE)"
-read -r status latency < <(request POST /predict "$OUT_DIR/predict.json" "$REQUEST_FILE")
+read -r status latency < <(request POST /predict "$OUT_DIR/predict.json" "$REQUEST_FILE" || echo "000 0") || true
 echo "   HTTP $status (${latency}s)"
 [[ "$status" == "200" ]] || { cat "$OUT_DIR/predict.json" >&2 || true; fail "/predict devolvio HTTP $status"; }
 
