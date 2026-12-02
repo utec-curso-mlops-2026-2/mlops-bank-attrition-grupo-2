@@ -20,6 +20,8 @@
 ## Checklist
 - [ ] `make lint` y `make test` pasan localmente (ruff + pytest).
 - [ ] CI en verde (`CI / ci-ok`).
+- [ ] Título Conventional Commit `<tipo>(<scope>): <descripción>` (con squash es el commit en `master`).
+- [ ] Si lo abrió `attrition-bot[bot]`: revisado y aprobado por el responsable técnico.
 - [ ] Tests nuevos/actualizados para la lógica modificada.
 - [ ] Config en `config/config.yaml` (sin valores hardcodeados).
 - [ ] Sin secretos, credenciales ni datos sensibles en el diff.

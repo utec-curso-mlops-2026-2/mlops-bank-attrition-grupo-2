@@ -1,12 +1,10 @@
 # UTEC Bank - Predicción de fuga de clientes (MLOps de punta a punta)
 
-[![CI](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/ci.yml)
-[![Train](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/train.yml/badge.svg)](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/train.yml)
-[![CD](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/cd.yml/badge.svg?branch=master)](https://github.com/utec-curso-mlops-2026-2/<REPO>/actions/workflows/cd.yml)
+[![CI](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/ci.yml)
+[![Train](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/train.yml/badge.svg)](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/train.yml)
+[![CD](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/cd.yml/badge.svg?branch=master)](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/cd.yml)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
 ![Coverage](https://img.shields.io/badge/coverage-97%25-brightgreen)
-
-> Reemplazar `<REPO>` por el nombre del repositorio en la organización del curso.
 
 Trabajo Integrador del curso **MLOps - UTEC Posgrado**. Modelo que predice qué clientes del
 segmento personas de UTEC Bank tienen mayor probabilidad de **fugar en los próximos 6 meses**,
@@ -23,7 +21,8 @@ infraestructura como código en AWS y monitoreo de drift.
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) | Contrato del CLI, variables de entorno, diseño del paquete |
 | [`docs/demo/GUION_DEMO.md`](docs/demo/GUION_DEMO.md) | Guion de la demo (20 min) |
 | [`docs/EVIDENCIAS.md`](docs/EVIDENCIAS.md) / [`docs/AUTOEVALUACION.md`](docs/AUTOEVALUACION.md) | Checklist de evidencias por criterio y autoevaluación |
-| [`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md) / [`CONTRIBUTING.md`](CONTRIBUTING.md) | Creación del repo, gitflow, protección de ramas, reparto de PRs |
+| [`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md) / [`CONTRIBUTING.md`](CONTRIBUTING.md) | Creación del repo, trunk-based, protección de `master`, Conventional Commits |
+| [`docs/infra/GITHUB_APP.md`](docs/infra/GITHUB_APP.md) | GitHub App `attrition-bot[bot]` (agente de IA que abre PRs) |
 
 ---
 
@@ -51,7 +50,7 @@ eficiente que al azar). Detalle y comparación de 5 modelos en el [informe](docs
 
 ```mermaid
 flowchart LR
-    DEV["feature/*"] -->|PR| CI["GitHub Actions CI<br/>ruff + pytest + cfn-lint"]
+    DEV["rama corta / bot/*"] -->|"PR a master"| CI["GitHub Actions CI<br/>ruff + pytest + cfn-lint"]
     CI -->|merge master| CD["CD: ECR + CloudFormation<br/>+ smoke test"]
     DISP["dispatch / cron"] --> TR["train.yml"]
     TR -->|runs, métricas, artefactos| MLF["MLflow Tracking<br/>(EC2 + S3)"]
@@ -83,7 +82,7 @@ Budgets, disparadores PR/merge/schedule) y diagramas de secuencia en
 | AWS CLI v2 + cuenta AWS personal | - | despliegue (opcional para correr local) |
 
 ```bash
-git clone https://github.com/utec-curso-mlops-2026-2/<REPO>.git && cd <REPO>
+git clone https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2.git && cd mlops-bank-attrition-grupo-2
 uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install -e ".[dev]"            # o: make setup   (pip clásico)
 cp .env.example .env                   # variables locales (nunca se versiona)
@@ -138,9 +137,10 @@ make compose-batch PERIOD=202408                   # contenedor batch (ver docs/
 |---|---|---|
 | Infraestructura | `make deploy-base deploy-mlflow` (una vez; parámetros en `infra/parameters/*.json`, a partir de los `*.example.json`) | Bucket S3, ECR, SNS, Budget, rol OIDC, MLflow server |
 | Datos | `DATA_BUCKET=<bucket> attrition upload-raw --period 202408` | `s3://<bucket>/raw/202408/` |
-| CI | Abrir un PR hacia `develop` o `master` | `ci.yml`: lint + tests + IaC lint + docker build (check `ci-ok`) |
+| CI | Abrir un PR hacia `master` (y en cada push a `master`) | `ci.yml`: lint + tests + IaC lint + docker build (check `ci-ok`) |
 | Entrenamiento | Actions > **Train** > *Run workflow* (`period`, `run_optuna`, `promote`) o cron mensual (`RETRAIN_ENABLED=true`) | Runs en MLflow, versión `@challenger`, promoción `@champion` si pasa la compuerta |
 | CD | Merge a `master` (o *Run workflow*) | Imágenes en ECR (tag = SHA), stacks `batch` y `online`, smoke test |
+| Release | Merge a `master` -> `release-please.yml` (PR `chore: release x.y.z`) | Tag SemVer `vX.Y.Z`, GitHub Release, `CHANGELOG.md` |
 | Batch | Automático: EventBridge Scheduler día 1 06:00 (America/Lima). Manual: comando `RunTaskCommand` (output del stack batch) | `s3://<bucket>/scores/<yyyymm>/`, `monitoring/<yyyymm>/`, logs en CloudWatch |
 | Online | API Gateway -> Lambda (URL = output `ApiUrl`) | `/health`, `/model-info`, `/predict` |
 | Apagar | `make teardown` (conserva base y datos) | Sin costo de cómputo |
@@ -200,7 +200,8 @@ número de features del modelo cargado.
 ```
 .
 ├── .github/
-│   ├── workflows/            # ci.yml (PR), train.yml (dispatch/cron), cd.yml (merge a master)
+│   ├── workflows/            # ci.yml (PR/master), train.yml, cd.yml (merge a master),
+│   │                         # release-please.yml, pr-title.yml, pr-label.yml
 │   ├── actions/              # composite action setup-python-project
 │   ├── CODEOWNERS, pull_request_template.md, dependabot.yml, ISSUE_TEMPLATE/
 ├── config/config.yaml        # parámetros del pipeline (sin valores sensibles)
@@ -226,7 +227,7 @@ número de features del modelo cargado.
 
 | Req. | Qué pide | Dónde está implementado |
 |---|---|---|
-| **R1** Git / GitHub | Repo desde plantilla, gitflow, PRs revisados, protección de ramas, `.gitignore` | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md), `.github/CODEOWNERS`, `.github/pull_request_template.md`, [`.gitignore`](.gitignore) (datos, modelos, venv, credenciales, `infra/parameters/*.json`) |
+| **R1** Git / GitHub | Repo desde plantilla, modelo de ramas (se pidió gitflow; se usa **trunk-based**, ver §8), PRs revisados, protección de ramas, `.gitignore` | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md), `release-please.yml`, `pr-title.yml`, `.github/CODEOWNERS`, `.github/pull_request_template.md`, [`.gitignore`](.gitignore) (datos, modelos, venv, credenciales, `infra/parameters/*.json`) |
 | **R2** Pipeline de entrenamiento | Scripts modulares en `src/`, >= 3 modelos, selección explícita, scoring OOT, métricas de negocio, parámetros en config | `src/attrition/{data,features,preprocessing,models,train,metrics}.py`, `attrition train`, `config/config.yaml` (secciones `models`, `selection`, `evaluation`) |
 | R2-bonus Optuna | Runs anidados con mejora medida | `src/attrition/tuning.py`, `attrition train --tune` (CV AUC 0.8343 -> 0.8369; test +0.0026) |
 | **R3** Datos / Feature Store | S3 `raw/<yyyymm>/`, versión de datos en cada run, Feature Store opcional | `attrition upload-raw`, `src/attrition/data.py` (SHA-256 + `data_version` en MLflow), `src/attrition/feature_store.py`, `attrition publish-features`, `infra/cloudformation/sagemaker-feature-store.yaml` |
@@ -240,20 +241,40 @@ número de features del modelo cargado.
 | **R10** Arquitectura y docs | Diagrama con AWS, GitHub, MLflow, Feature Store, flujos y disparadores; README | [`docs/architecture/architecture.md`](docs/architecture/architecture.md), este README |
 | Costos y seguridad | Budgets, apagar recursos, sin credenciales en el repo | `base.yaml` (AWS Budgets), `make teardown`, `make mlflow-stop`, [`docs/infra/SECURITY.md`](docs/infra/SECURITY.md) |
 
-## 8. Integrantes y roles
+## 8. Flujo de trabajo: trunk-based (en lugar de gitflow)
 
-| Integrante | GitHub | Rol principal | Componentes a cargo |
+Los lineamientos (R1) piden gitflow; el proyecto migró a **trunk-based development**, justificado
+por su naturaleza de entrega continua: un único trunk `master` siempre desplegable, ramas de vida
+corta (horas) integradas por PR con *squash merge* y CI obligatorio, despliegue continuo con
+`cd.yml` en cada merge y versiones **SemVer** automáticas con release-please a partir de
+Conventional Commits. Se elimina el costo de sincronizar `develop`/`release/*`/`hotfix/*` sin
+perder revisión ni trazabilidad (cada versión es un tag `vX.Y.Z` con su changelog). Detalle en
+[`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+## 9. Equipo
+
+| Integrante | GitHub | Rol | Responsabilidad |
 |---|---|---|---|
-| `<Nombre 1>` | `@<usuario1>` | Data Scientist | Features, modelado, Optuna, informe §3-§4 |
-| `<Nombre 2>` | `@<usuario2>` | ML Engineer | MLflow tracking/registry, batch, monitoreo de drift |
-| `<Nombre 3>` | `@<usuario3>` | MLOps / DevOps | GitHub Actions, CloudFormation, Docker, seguridad |
-| `<Nombre 4>` | `@<usuario4>` | ML Engineer / Líder | API online, documentación, demo, coordinación |
+| Max Houston Ramírez Martel | `@soyHouston256` | Data Scientist y DevOps Engineer | Responsable técnico: revisa, aprueba y mergea todos los PRs |
 
-Todos los integrantes tienen commits y PRs propios (ver reparto sugerido en
-[`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md)) y pueden explicar cualquier componente.
+> El equipo original fue de 4 integrantes; 3 no participaron (ver comunicación con docentes).
 
-## 9. Uso de IA
+### Agente de IA: attrition-bot[bot] (automatización, no integrante)
 
-Se usaron asistentes de IA como apoyo en código, IaC y documentación; el equipo revisó,
-ejecutó y valida todo lo entregado (declaración completa en el
-[informe](docs/informe/informe_tecnico.md#declaración-de-uso-de-ia)).
+Una GitHub App ([`docs/infra/GITHUB_APP.md`](docs/infra/GITHUB_APP.md)) que abre PRs con tres
+personalidades. **No son integrantes del equipo**: no aprueban ni mergean; cada PR del bot lo
+revisa y aprueba el responsable técnico.
+
+| Personalidad | Área | Ramas | Título de PR | Etiqueta |
+|---|---|---|---|---|
+| `data` | Data Engineering | `bot/data/...` | `feat(data): ...` | `agent:data` |
+| `ml` | ML Engineering | `bot/ml/...` | `feat(ml): ...` | `agent:ml` |
+| `mlops` | MLOps | `bot/mlops/...` | `feat(mlops): ...` | `agent:mlops` |
+
+## 10. Uso de IA (declaración)
+
+- **Claude Code (Anthropic)** se usó como asistente para código, infraestructura como código,
+  tests y documentación. Todo el código fue revisado, integrado y es defendido por el autor.
+- **attrition-bot[bot]** abre PRs automatizados; la revisión y el merge son siempre humanos.
+
+Declaración completa en el [informe](docs/informe/informe_tecnico.md#declaración-de-uso-de-ia).

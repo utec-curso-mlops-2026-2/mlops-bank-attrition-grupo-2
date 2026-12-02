@@ -1,79 +1,107 @@
 # Guía de contribución
 
-## 1. Modelo de ramas (gitflow)
+## 1. Modelo de ramas: trunk-based development
+
+Un único trunk, **`master`**, siempre desplegable. Todo cambio entra por Pull Request desde una
+rama de vida corta (horas, máximo 1-2 días) y se integra con **Squash and merge**.
 
 | Rama | Propósito | Se crea desde | Se integra en | Protegida |
 |---|---|---|---|---|
-| `master` | Código en producción. Cada merge dispara `cd.yml` (deploy a AWS). | - | - | Sí |
-| `develop` | Integración continua del trabajo del equipo. | `master` | `master` (vía `release/*` o PR directo) | Sí |
-| `feature/<descripcion>` | Una funcionalidad o cambio acotado (p.ej. `feature/drift-psi`). | `develop` | `develop` | No |
-| `release/<x.y.z>` (opcional) | Congelar una versión, ajustar `CHANGELOG.md` y versión en `pyproject.toml`. | `develop` | `master` y `develop` | No |
-| `hotfix/<descripcion>` (opcional) | Corrección urgente en producción. | `master` | `master` y `develop` | No |
+| `master` | Trunk único. Cada merge dispara `ci.yml` (re-valida), `cd.yml` (deploy a AWS) y `release-please.yml` (versión). | - | - | Sí |
+| `feat/<desc>`, `fix/<desc>`, `docs/<desc>`, ... | Cambio humano acotado (p.ej. `feat/drift-psi`). | `master` | `master` (squash) | No |
+| `bot/<personalidad>/<desc>` | Cambio propuesto por `attrition-bot[bot]` (`data`, `ml`, `mlops`). | `master` | `master` (squash, aprobación humana) | No |
+
+No existen `develop`, `release/*` ni `hotfix/*`: las versiones se cortan desde `master` con
+release-please y un hotfix es un PR `fix(...)` normal hacia `master`.
 
 Reglas:
-- **Nunca** se hace push directo a `master` ni a `develop`: todo entra por Pull Request.
-- Nombres en minúsculas y con guiones: `feature/api-validacion-errores`.
-- Ramas cortas (1-3 días). Rebase o merge de `develop` frecuente para evitar conflictos grandes.
+- **Nunca** push directo a `master`: todo entra por Pull Request con `CI / ci-ok` en verde.
+- Ramas cortas, pequeñas y actualizadas (`git rebase origin/master` frecuente).
+- Trabajo incompleto detrás de configuración (`config/config.yaml`) en lugar de ramas largas.
 
 ```bash
-git switch develop && git pull
-git switch -c feature/simulacion-drift
+git switch master && git pull --ff-only
+git switch -c feat/simulacion-drift
 # ... commits atómicos ...
-git push -u origin feature/simulacion-drift
-gh pr create --base develop --fill            # o desde la web
+git push -u origin feat/simulacion-drift
+gh pr create --base master --title "feat(ml): agrega simulacion de drift" --fill
 ```
 
-## 2. Commits: Conventional Commits
+## 2. Commits y títulos de PR: Conventional Commits
 
-Formato: `<tipo>(<ámbito opcional>): <descripción en imperativo>`
+Formato: `<tipo>(<scope opcional>): <descripción en imperativo>`. Con squash merge **el título del
+PR es el commit que queda en `master`**; lo valida el workflow `PR Title` y lo usa release-please
+para calcular la versión.
 
-| Tipo | Uso | Ejemplo |
+| Tipo | Uso | Efecto SemVer |
 |---|---|---|
-| `feat` | Nueva funcionalidad | `feat(monitoring): agregar PSI del score al reporte de drift` |
-| `fix` | Corrección de bug | `fix(features): descartar requerimientos posteriores al mes de referencia` |
-| `docs` | Documentación | `docs(readme): agregar ejemplo de request/response` |
-| `test` | Tests | `test(api): validar 422 con EDAD fuera de rango` |
-| `refactor` | Cambio interno sin cambiar comportamiento | `refactor(cli): extraer overrides de train` |
-| `ci` | Workflows de GitHub Actions | `ci(train): usar --period y --no-auto-promote` |
-| `build` | Docker, dependencias | `build(docker): instalar libgomp en la imagen Lambda` |
-| `chore` | Mantenimiento | `chore: actualizar .gitignore` |
-| `perf` | Rendimiento | `perf(batch): vectorizar asignación de deciles` |
+| `feat` | Nueva funcionalidad | MINOR |
+| `fix` | Corrección de bug | PATCH |
+| `perf` | Rendimiento | PATCH |
+| `docs` | Documentación | - |
+| `test` | Tests | - |
+| `refactor` | Cambio interno sin cambiar comportamiento | - |
+| `ci` | Workflows de GitHub Actions | - |
+| `build` | Docker, dependencias | - |
+| `chore` | Mantenimiento (incluye `chore: release x.y.z`) | - |
 
-- Commits **pequeños y atómicos** (un cambio lógico por commit), que pasen `make lint test`.
-- `BREAKING CHANGE:` en el cuerpo si se rompe el contrato del CLI, del config o de la API.
+`!` tras el tipo/scope (`feat(ml)!: ...`) o `BREAKING CHANGE:` en el cuerpo -> MAJOR.
+
+| Scope (opcional) | Área | Etiqueta automática |
+|---|---|---|
+| `data` | Ingesta, features, Feature Store, validación de datos | `agent:data` |
+| `ml` | Modelado, tuning, métricas, registry | `agent:ml` |
+| `mlops` | Batch, API, monitoreo/drift, MLflow | `agent:mlops` |
+| `devops` | CI/CD, IaC, Docker, configuración del repo | `devops` |
+| `deps` / `deps-dev` | Dependencias (dependabot) | - |
+
+Ejemplos: `feat(data): valida esquema de raw/<yyyymm>`, `fix(mlops): corrige PSI con bins vacíos`,
+`ci(devops): agrega release-please`, `docs: actualiza guion de demo`.
+
+- Commits **pequeños y atómicos**, que pasen `make lint test`.
 - No incluir datos, modelos, `.env`, credenciales ni archivos generados (`outputs/`, `mlruns/`).
 
 ## 3. Pull Requests
 
-1. Base: `develop` (o `master` solo desde `develop`/`release/*`/`hotfix/*`).
-2. Completar la plantilla (`.github/pull_request_template.md`): qué cambia, por qué, cómo se probó, evidencias.
+1. Base: siempre `master`.
+2. Completar la plantilla (`.github/pull_request_template.md`): qué cambia, por qué, evidencia.
 3. Antes de abrir: `make lint test` en verde.
-4. **Al menos 1 aprobación de otro integrante** (CODEOWNERS asigna revisores) y check `ci-ok` en verde.
-5. Resolver todas las conversaciones. Preferir *Squash and merge* hacia `develop` (historia limpia con
-   título Conventional Commit) y *Create a merge commit* de `develop` -> `master` (trazabilidad de releases).
-6. Borrar la rama al mergear.
+4. Checks requeridos: `CI / ci-ok` y `PR Title / Conventional Commit title`.
+5. **Squash and merge** (única opción habilitada); la rama se borra automáticamente.
 
 Checklist del revisor: el código está en `src/` (no en notebooks), hay tests para la lógica nueva,
 los parámetros están en `config/config.yaml`, no hay secretos, la documentación se actualizó.
 
-## 4. Protección de ramas (configurar una vez; ver `docs/SETUP_GITHUB.md`)
+## 4. PRs del agente de IA `attrition-bot[bot]`
 
-Settings > Branches > Add rule (o Rulesets) para `master` y `develop`:
-- Require a pull request before merging (1 approval; *Require review from Code Owners* en `master`; *Dismiss stale approvals*).
-- Require status checks to pass: **`ci-ok`**; *Require branches to be up to date*.
-- Require conversation resolution.
-- Block force pushes y deletions. No permitir *bypass* (incluir administradores).
+`attrition-bot[bot]` es una GitHub App (automatización, **no integrante del equipo**) con tres
+personalidades: `data` (Data Engineering), `ml` (ML Engineering) y `mlops` (MLOps). Abre PRs desde
+ramas `bot/<personalidad>/<desc>` con título `<tipo>(<personalidad>): ...` usando
+`scripts/bot_pr.sh`. Configuración en [`docs/infra/GITHUB_APP.md`](docs/infra/GITHUB_APP.md).
 
-## 5. Cada integrante con commits y PRs propios
+- **Todo PR del bot requiere revisión y aprobación humana** del responsable técnico antes del merge.
+- El bot nunca aprueba ni mergea; no figura en la lista de *bypass* del ruleset.
 
-La nota es grupal pero el historial se revisa individualmente. Cada integrante debe:
-- Configurar su identidad: `git config user.name "Nombre Apellido"` y `git config user.email <correo de su cuenta GitHub>`.
-- Trabajar en sus propias ramas `feature/*`, abrir **sus** PRs y revisar PRs de otros.
-- Tener commits en al menos dos áreas distintas (p.ej. código + documentación).
+## 5. Protección de `master` (configurar una vez; ver `docs/SETUP_GITHUB.md`)
 
-Reparto sugerido de ramas/PRs por rol en `docs/SETUP_GITHUB.md` §5.
+Settings > Rules > Rulesets > `master`:
+- Require a pull request before merging: 1 approval, *Dismiss stale approvals*, *Require conversation resolution*.
+- Require status checks: **`ci-ok`** y **`Conventional Commit title`**; *Require branches to be up to date*.
+- Block force pushes y deletions.
+- Bypass: solo el rol *Repository admin* (responsable técnico, para sus propios PRs ya que GitHub no
+  permite auto-aprobarse). La GitHub App **no** se agrega al bypass, por lo que sus PRs siempre
+  necesitan la aprobación humana.
 
-## 6. Entorno de desarrollo
+Settings > General > Pull Requests: solo *Allow squash merging* (default message: *Pull request
+title*), *Automatically delete head branches*.
+
+## 6. Versionado y releases (SemVer)
+
+`release-please.yml` mantiene un PR `chore: release x.y.z` que actualiza `CHANGELOG.md`,
+`pyproject.toml` y `src/attrition/__init__.py`. Al mergearlo se crea el tag `vX.Y.Z` y el GitHub
+Release. Versión inicial: `v1.0.0` (manifest `.release-please-manifest.json`).
+
+## 7. Entorno de desarrollo
 
 ```bash
 uv venv --python 3.12 .venv && source .venv/bin/activate && uv pip install -e ".[dev]"

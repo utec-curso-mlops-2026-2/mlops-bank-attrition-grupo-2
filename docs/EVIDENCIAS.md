@@ -8,11 +8,12 @@ capturar. "Local" = ya se puede capturar con la corrida local; "AWS" = requiere 
 
 ### 1. Control de versiones y trabajo colaborativo (8)
 - [ ] Repo en `utec-curso-mlops-2026-2` creado desde la plantilla (captura de "generated from"). *GitHub*
-- [ ] Ramas `master`, `develop`, `feature/*` (Insights > Network o `git log --graph --oneline --all`). *GitHub*
-- [ ] Reglas de protección de `master` y `develop` (PR + 1 aprobación + `ci-ok`). *GitHub*
-- [ ] >= 1 PR por integrante con review aprobado de otro integrante. *GitHub*
+- [ ] Trunk-based: trunk `master` + ramas cortas (`feat/*`, `bot/<personalidad>/*`) integradas por squash (Insights > Network o `git log --graph --oneline --all`). *GitHub*
+- [ ] Ruleset de `master` (PR + `ci-ok` + `Conventional Commit title`; aprobación humana para PRs del bot). *GitHub*
+- [ ] PR de `attrition-bot[bot]` con etiqueta `agent:*`, aprobado y mergeado por el responsable técnico. *GitHub*
+- [ ] Release SemVer generado por release-please (PR `chore: release x.y.z` + tag `vX.Y.Z`). *GitHub*
 - [ ] Un PR bloqueado por CI fallido (opcional, muy convincente). *GitHub*
-- [ ] Insights > Contributors: commits de todos los integrantes. *GitHub*
+- [ ] Insights > Contributors: commits del integrante (el equipo original fue de 4; 3 no participaron, ver comunicación con docentes). *GitHub*
 - [ ] `.gitignore` excluye datos, modelos, venv, credenciales (`git ls-files data outputs mlruns` vacío). *Local*
 
 ### 2. Pipeline de entrenamiento (10)
@@ -71,7 +72,7 @@ capturar. "Local" = ya se puede capturar con la corrida local; "AWS" = requiere 
 ## C. Presentación y defensa (15)
 - [ ] Ensayo cronometrado del guion (`docs/demo/GUION_DEMO.md`).
 - [ ] Video de respaldo grabado y enlazado aquí: `<URL del video>`.
-- [ ] Cada integrante ensaya responder preguntas de todos los componentes.
+- [ ] Ensayar respuestas sobre todos los componentes (incluido por qué trunk-based y no gitflow).
 
 ## Bonus
 - **B1 Optuna:** [ ] MLflow con el run `optuna-lightgbm` y trials anidados; mejora CV 0.8343 -> 0.8369 y test +0.0026. *Local/AWS*
@@ -79,7 +80,7 @@ capturar. "Local" = ya se puede capturar con la corrida local; "AWS" = requiere 
 - **B3 Monitoreo automatizado:** [ ] Alarma `psi-drift` en ALARM tras `simulate-drift --publish-cloudwatch` y email SNS recibido; [ ] tabla de `simulate-drift -s all`; [ ] reporte HTML simulado (`monitoring/simulations/202408/combined/`). *AWS/Local*
 
 ## Checklist de entrega (lineamientos §7)
-- [ ] Repo desde plantilla con `master`, `develop`, `feature/*` y PRs revisados.
+- [ ] Repo desde plantilla con trunk `master`, ramas cortas y PRs revisados (trunk-based en lugar de gitflow, justificado en README §8).
 - [ ] Pipeline de entrenamiento modular y parametrizado de punta a punta.
 - [ ] Datos en S3 y features en el Feature Store.
 - [ ] Experimentos en el tracking server; modelo en el Registry con alias.

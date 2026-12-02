@@ -6,9 +6,13 @@ updates:
       interval: weekly
       day: monday
       timezone: America/Lima
-    target-branch: develop
+    target-branch: master
     open-pull-requests-limit: 5
     labels: [dependencies, python]
+    commit-message:
+      prefix: build
+      prefix-development: build
+      include: scope
     groups:
       ml-stack:
         patterns: ["scikit-learn", "lightgbm", "mlflow*", "numpy", "pandas", "pyarrow", "optuna"]
@@ -23,8 +27,11 @@ updates:
       interval: weekly
       day: monday
       timezone: America/Lima
-    target-branch: develop
+    target-branch: master
     labels: [dependencies, ci]
+    commit-message:
+      prefix: ci
+      include: scope
     groups:
       actions:
         patterns: ["*"]
@@ -33,5 +40,8 @@ updates:
     directories: ["/docker"]
     schedule:
       interval: monthly
-    target-branch: develop
+    target-branch: master
     labels: [dependencies, docker]
+    commit-message:
+      prefix: build
+      include: scope

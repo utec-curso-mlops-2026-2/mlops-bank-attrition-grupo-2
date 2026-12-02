@@ -8,9 +8,12 @@ riesgo aceptado para un proyecto académico.
 - `base.yaml` crea el proveedor `token.actions.githubusercontent.com` y el rol `GitHubActionsRole`.
 - La *trust policy* exige `aud = sts.amazonaws.com` y restringe `sub` a:
   - `repo:<org>/<repo>:ref:refs/heads/master`
-  - `repo:<org>/<repo>:ref:refs/heads/develop`
+  - `repo:<org>/<repo>:ref:refs/heads/develop` (heredada de gitflow; con trunk-based y `develop`
+    eliminada no otorga acceso; se quitará en la próxima actualización del stack base)
   - `repo:<org>/<repo>:environment:production`
   Forks, otras ramas y otros repos no pueden asumir el rol.
+- La GitHub App `attrition-bot[bot]` solo tiene permisos *Contents* y *Pull requests* sobre el
+  repo; no accede a secrets, environments ni AWS, y sus PRs requieren aprobación humana.
 - Las credenciales son temporales (máx. 1 h) y se piden solo en los jobs que las necesitan
   (`permissions: id-token: write` a nivel de job; el resto del workflow tiene `contents: read`).
 - No existen usuarios IAM ni access keys de larga duración para CI/CD.

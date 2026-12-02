@@ -1,0 +1,44 @@
+name: PR Label
+
+# Etiqueta automaticamente el PR segun el scope del titulo (Conventional Commits):
+#   data -> agent:data | ml -> agent:ml | mlops -> agent:mlops | devops -> devops
+# No hace checkout del codigo del PR (seguro con pull_request_target).
+# Las etiquetas se crean una vez con scripts/create_labels.sh.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    name: Label por scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Agregar etiqueta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^[a-z]+\(([a-z-]+)\)!?: '
+          if [[ ! "$PR_TITLE" =~ $re ]]; then
+            echo "Titulo sin scope, no se etiqueta: $PR_TITLE"
+            exit 0
+          fi
+          scope="${BASH_REMATCH[1]}"
+          case "$scope" in
+            data)   label="agent:data" ;;
+            ml)     label="agent:ml" ;;
+            mlops)  label="agent:mlops" ;;
+            devops) label="devops" ;;
+            *)      echo "Scope '$scope' sin etiqueta asociada"; exit 0 ;;
+          esac
+          if gh pr edit "$PR_NUMBER" --add-label "$label"; then
+            echo "- Etiqueta \`$label\` agregada (scope \`$scope\`)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::No se pudo agregar '$label' (crear etiquetas con scripts/create_labels.sh)"
+          fi
