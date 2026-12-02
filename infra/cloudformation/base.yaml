@@ -14,7 +14,7 @@ Metadata:
       - Label: { default: "Datos" }
         Parameters: [ScoresRetentionDays, MonitoringRetentionDays]
       - Label: { default: "GitHub OIDC" }
-        Parameters: [GitHubOrg, GitHubRepo, CreateOIDCProvider, ExistingOIDCProviderArn]
+        Parameters: [GitHubOrg, GitHubRepo, GitHubOrgId, GitHubRepoId, CreateOIDCProvider, ExistingOIDCProviderArn]
 
 Parameters:
   ProjectName:
@@ -56,6 +56,18 @@ Parameters:
     Type: String
     Default: mlops-bank-attrition
     Description: Nombre del repositorio (sin el owner).
+  GitHubOrgId:
+    Type: String
+    Default: "337495086"
+    AllowedPattern: "^[0-9]+$"
+    Description: >-
+      ID numerico del owner en GitHub (gh api orgs/<org> --jq .id). Se usa en el subject OIDC
+      inmutable (use_immutable_subject) que GitHub emite como repo:<org>@<orgId>/<repo>@<repoId>.
+  GitHubRepoId:
+    Type: String
+    Default: "1459969644"
+    AllowedPattern: "^[0-9]+$"
+    Description: ID numerico del repositorio en GitHub (gh api repos/<org>/<repo> --jq .id).
   CreateOIDCProvider:
     Type: String
     Default: "true"
@@ -444,7 +456,11 @@ Resources:
         - { Key: Project, Value: !Ref ProjectName }
         - { Key: Env, Value: !Ref Env }
 
-  GitHubActionsRole:
+  # Logical ID renombrado (antes GitHubActionsRole) para forzar el REEMPLAZO del rol: el permission
+  # set SSO del curso permite iam:CreateRole/DeleteRole pero NO iam:UpdateAssumeRolePolicy, asi
+  # que la trust policy no se puede editar in-place. Cambios futuros de trust => nuevo logical ID
+  # y actualizar el secret AWS_ROLE_ARN con el output GitHubActionsRoleArn.
+  GitHubActionsOIDCRole:
     Type: AWS::IAM::Role
     Properties:
       Path: !Sub "/${ProjectName}/"
@@ -464,10 +480,15 @@ Resources:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
               StringLike:
+                # Formato clasico (repo:<org>/<repo>) y formato inmutable de GitHub
+                # (repo:<org>@<orgId>/<repo>@<repoId>), que el repo emite con use_immutable_subject
+                # y que no cambia si se renombra/transfiere el repo. Solo master (jobs sin
+                # environment) y el environment production (job deploy de CD).
                 token.actions.githubusercontent.com:sub:
                   - !Sub "repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/master"
-                  - !Sub "repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/develop"
                   - !Sub "repo:${GitHubOrg}/${GitHubRepo}:environment:production"
+                  - !Sub "repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:ref:refs/heads/master"
+                  - !Sub "repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:environment:production"
       Policies:
         - PolicyName: github-actions
           PolicyDocument:
@@ -598,7 +619,7 @@ Outputs:
     Export: { Name: !Sub "${AWS::StackName}-AlertsTopicArn" }
   GitHubActionsRoleArn:
     Description: Guardar como secret AWS_ROLE_ARN en GitHub.
-    Value: !GetAtt GitHubActionsRole.Arn
+    Value: !GetAtt GitHubActionsOIDCRole.Arn
     Export: { Name: !Sub "${AWS::StackName}-GitHubActionsRoleArn" }
   CfnExecutionRoleArn:
     Description: Guardar como secret CFN_EXECUTION_ROLE_ARN en GitHub.

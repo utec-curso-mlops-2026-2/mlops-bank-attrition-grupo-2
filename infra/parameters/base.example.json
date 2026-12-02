@@ -8,6 +8,8 @@
   { "ParameterKey": "MonitoringRetentionDays", "ParameterValue": "365" },
   { "ParameterKey": "GitHubOrg", "ParameterValue": "utec-curso-mlops-2026-2" },
   { "ParameterKey": "GitHubRepo", "ParameterValue": "mlops-bank-attrition" },
+  { "ParameterKey": "GitHubOrgId", "ParameterValue": "337495086" },
+  { "ParameterKey": "GitHubRepoId", "ParameterValue": "1459969644" },
   { "ParameterKey": "CreateOIDCProvider", "ParameterValue": "true" },
   { "ParameterKey": "ExistingOIDCProviderArn", "ParameterValue": "" }
 ]

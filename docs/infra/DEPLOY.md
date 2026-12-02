@@ -147,9 +147,11 @@ Settings > Environments > New environment `production`:
 - (Opcional) mover aquí `CFN_EXECUTION_ROLE_ARN` como secret del environment.
 
 El rol OIDC confía en `repo:<org>/<repo>:ref:refs/heads/master` y
-`...:environment:production`; cualquier otra rama o fork no puede asumirlo. (La plantilla
-`base.yaml` aún incluye la entrada heredada `...:ref:refs/heads/develop`; tras borrar `develop` no
-otorga acceso a nada y se puede quitar en la próxima actualización del stack base.)
+`...:environment:production`, en formato clásico y en formato inmutable
+(`repo:<org>@<orgId>/<repo>@<repoId>:...`, que GitHub usa cuando el repo tiene
+`use_immutable_subject: true`); cualquier otra rama o fork no puede asumirlo. Los IDs se configuran
+con los parámetros `GitHubOrgId` y `GitHubRepoId` de `base.json`
+(`gh api repos/<org>/<repo> --jq '.owner.id, .id'`).
 
 ### 4.4 Ruleset de `master` (trunk-based; Settings > Rules > Rulesets)
 
