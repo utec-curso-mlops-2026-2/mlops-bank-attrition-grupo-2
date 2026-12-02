@@ -1,11 +1,12 @@
 name: CI
 
-# Required status check para develop y master: "CI / ci-ok" (ver docs/infra/DEPLOY.md).
+# Trunk-based: unico trunk `master`. Required status check de master: "CI / ci-ok"
+# (ver docs/infra/DEPLOY.md). El push a master re-valida el trunk tras cada squash merge.
 on:
   pull_request:
-    branches: [develop, master]
+    branches: [master]
   push:
-    branches: ["feature/**"]
+    branches: [master]
   workflow_dispatch:
 
 permissions:
