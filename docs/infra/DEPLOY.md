@@ -54,7 +54,7 @@ levantar todo desde cero, operar la demo, controlar costos y limpiar.
   ```
   No se usa NAT Gateway (~32 USD/mes): las tareas Fargate reciben IP pública (`AssignPublicIp=ENABLED`).
 - Docker 24+ (para pruebas locales), Python 3.12, `make`.
-- Repositorio en la organización `utec-curso-mlops-2026-2` con ramas `master` y `develop`.
+- Repositorio `utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2` con trunk `master` (trunk-based).
 
 ---
 
@@ -142,27 +142,30 @@ Los workflows nunca imprimen secretos (se pasan por `env` y la contraseña de EC
 ### 4.3 Environment `production`
 
 Settings > Environments > New environment `production`:
-- **Required reviewers**: al menos 1 integrante distinto del autor del cambio.
+- **Required reviewers**: el responsable técnico (aprueba cada despliegue a producción).
 - **Deployment branches**: *Selected branches* -> `master`.
 - (Opcional) mover aquí `CFN_EXECUTION_ROLE_ARN` como secret del environment.
 
-El rol OIDC confía en `repo:<org>/<repo>:ref:refs/heads/master`, `...:ref:refs/heads/develop` y
-`...:environment:production`; cualquier otra rama o fork no puede asumirlo.
+El rol OIDC confía en `repo:<org>/<repo>:ref:refs/heads/master` y
+`...:environment:production`; cualquier otra rama o fork no puede asumirlo. (La plantilla
+`base.yaml` aún incluye la entrada heredada `...:ref:refs/heads/develop`; tras borrar `develop` no
+otorga acceso a nada y se puede quitar en la próxima actualización del stack base.)
 
-### 4.4 Branch protection (Settings > Branches o Rulesets)
+### 4.4 Ruleset de `master` (trunk-based; Settings > Rules > Rulesets)
 
-| Regla | `master` | `develop` |
-|---|---|---|
-| Require a pull request before merging | sí (1 aprobación, code owners) | sí (1 aprobación) |
-| Dismiss stale approvals | sí | sí |
-| Require status checks to pass | `ci-ok` (workflow CI) | `ci-ok` |
-| Require branches to be up to date | sí | sí |
-| Require conversation resolution | sí | opcional |
-| Restrict force pushes / deletions | sí | sí |
-| Require linear history | opcional | opcional |
+| Regla | `master` |
+|---|---|
+| Require a pull request before merging | sí (1 aprobación; bypass solo *Repository admin*) |
+| Dismiss stale approvals | sí |
+| Require status checks to pass | `ci-ok` (workflow CI) y `Conventional Commit title` |
+| Require branches to be up to date | sí |
+| Require conversation resolution | sí |
+| Restrict force pushes / deletions | sí |
+| Merge method | solo squash (historia lineal) |
 
-`ci-ok` agrega `lint-test`, `infra-lint` y `docker-build`, así basta un único check requerido.
-Flujo: `feature/*` -> PR a `develop` -> PR `develop` -> `master` (dispara CD).
+`ci-ok` agrega `lint-test`, `infra-lint` y `docker-build`, así basta un único check de CI.
+Flujo: rama corta (`feat/*`, `fix/*`, `bot/<personalidad>/*`) -> PR a `master` -> squash merge
+(dispara CD y release-please). Detalle en `docs/SETUP_GITHUB.md` y `CONTRIBUTING.md`.
 
 ---
 
@@ -256,7 +259,7 @@ stacks batch/online y dar a sus roles `sagemaker-mlflow:*` sobre el ARN del serv
 
 | Síntoma | Causa probable / solución |
 |---|---|
-| `Not authorized to perform sts:AssumeRoleWithWebIdentity` | la rama no es `master`/`develop`, el job no usa el environment `production`, o `GitHubRepo` no coincide con el repo |
+| `Not authorized to perform sts:AssumeRoleWithWebIdentity` | la rama no es `master`, el job no usa el environment `production`, o `GitHubRepo` no coincide con el repo |
 | Stack `mlflow` en `CREATE_FAILED` por timeout de la señal | ver `/var/log/mlflow-bootstrap.log` vía SSM o el log group `/.../mlflow`; normalmente falló el `pip install` (versión inexistente) |
 | Lambda `Image manifest ... not supported` | la imagen se construyó con attestations: `provenance: false` (ya configurado en cd.yml) |
 | `/predict` 503 | no hay versión con alias `champion` o MLflow no es accesible desde la Lambda (revisar `AllowedCidr`, credenciales) |
