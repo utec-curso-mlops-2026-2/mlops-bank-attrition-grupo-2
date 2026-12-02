@@ -1,0 +1,43 @@
+name: PR Title
+
+# Squash merge: el titulo del PR se convierte en el commit de master, por eso debe cumplir
+# Conventional Commits (lo consume release-please para calcular la version SemVer).
+# Formato: <tipo>(<scope opcional>): <descripcion>   p.ej. feat(ml): agrega modelo XGBoost
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+jobs:
+  semantic-title:
+    name: Conventional Commit title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: amannn/action-semantic-pull-request@v5.5.3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            test
+            ci
+            refactor
+            chore
+            build
+            perf
+          scopes: |
+            data
+            ml
+            mlops
+            devops
+            deps
+            deps-dev
+          requireScope: false
+          subjectPattern: ^\S.*$
+          subjectPatternError: |
+            La descripcion "{subject}" del titulo "{title}" no puede estar vacia ni empezar con espacio.
