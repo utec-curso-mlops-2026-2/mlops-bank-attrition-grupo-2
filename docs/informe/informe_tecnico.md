@@ -1,7 +1,7 @@
 ---
 title: "Predicción de fuga de clientes de UTEC Bank - Solución MLOps de punta a punta"
 subtitle: "Trabajo Integrador - Curso MLOps - UTEC Posgrado"
-author: "Equipo <NOMBRE_EQUIPO>: <Integrante 1>, <Integrante 2>, <Integrante 3>, <Integrante 4>"
+author: "Grupo 2: Max Houston Ramírez Martel (Data Scientist y DevOps Engineer)"
 date: "Noviembre 2026"
 lang: es
 ---
@@ -15,7 +15,7 @@ Ejecutar desde docs/informe/ (las imágenes usan rutas relativas ../architecture
 
 # 1. Resumen ejecutivo
 
-**Para:** Gerente del Segmento Personas · **De:** Equipo MLOps · **Asunto:** modelo de fuga en producción
+**Para:** Gerente del Segmento Personas · **De:** Grupo 2 (MLOps) · **Asunto:** modelo de fuga en producción
 
 **El problema.** La tasa de fuga (attrition) del segmento personas creció en el último año y
 afecta su rentabilidad. En la base histórica, **15.5 % de los clientes fugó en los 6 meses
@@ -183,7 +183,7 @@ Recomendación: piloto con grupo de control aleatorio para medir el *uplift* rea
 
 | Capa | Servicio | Justificación |
 |---|---|---|
-| Código y automatización | GitHub + GitHub Actions (OIDC a AWS) | Gitflow con PRs revisados; CI/CD declarativo; sin access keys (rol IAM federado). |
+| Código y automatización | GitHub + GitHub Actions (OIDC a AWS) | Trunk-based (`master`) con PRs revisados y squash merge; SemVer con release-please; CI/CD declarativo; sin access keys (rol IAM federado). |
 | Datos | S3 `raw/<yyyymm>/`, `scores/`, `monitoring/` | Barato, versionado (bucket versioning) y cifrado; estructura por fecha de corte. |
 | Experimentos y modelos | MLflow server en EC2 t3.small + artefactos en S3, basic-auth | Servidor remoto compartido por el equipo (R4) con Model Registry y aliases; ~USD 15/mes y se puede apagar entre demos. |
 | Batch | **ECS Fargate + EventBridge Scheduler** | Un contenedor que corre ~2 min al mes: se paga solo ese tiempo (~USD 0.02/mes). Ejecuta el mismo CLI que en local (scoring + drift + métricas). **SageMaker Batch Transform** se descartó: requiere empaquetar el modelo como SageMaker Model con contenedor de inferencia, no ejecuta el paso de drift ni produce la tabla de negocio, y suma complejidad sin beneficio para 14 000 filas. |
@@ -198,10 +198,18 @@ ECR inmutable con escaneo; contenedores no-root; HTTP API con throttling (ver
 
 # 6. Versionamiento, CI/CD y despliegue
 
-**Código (R1).** Repositorio creado desde la plantilla del curso, gitflow `master` / `develop` /
-`feature/*` (+ `release/*`, `hotfix/*`), Conventional Commits, PRs con revisión obligatoria de
-otro integrante, `CODEOWNERS` y protección de ramas (check `ci-ok` requerido). Ver
+**Código (R1).** Repositorio creado desde la plantilla del curso con **trunk-based development**:
+un único trunk `master` siempre desplegable, ramas de vida corta integradas por PR con *squash
+merge*, Conventional Commits validados en el título del PR (scopes `data`, `ml`, `mlops`,
+`devops`), `CODEOWNERS` y protección de `master` (checks `ci-ok` y título requeridos). Ver
 `CONTRIBUTING.md`.
+
+**Por qué trunk-based y no gitflow.** Los lineamientos (R1) piden gitflow; se optó por
+trunk-based porque el proyecto practica entrega continua: cada merge a `master` pasa CI y
+despliega con `cd.yml`, por lo que ramas largas (`develop`, `release/*`, `hotfix/*`) solo añadían
+sincronizaciones y conflictos sin aportar control. La revisión se mantiene (todo entra por PR) y
+la trazabilidad de versiones se obtiene con tags **SemVer** generados por release-please a partir
+de los Conventional Commits (`feat` -> MINOR, `fix` -> PATCH), partiendo de `v1.0.0`.
 
 **Datos:** S3 por fecha de corte + SHA-256 en cada run. **Modelos (R5):** MLflow Model
 (flavor sklearn: `Pipeline` preprocesamiento + modelo) con `signature`, `input_example`,
@@ -214,9 +222,11 @@ lleva tags de `git_commit`, `data_version`, autor y versión del pipeline.
 
 | Workflow | Disparador | Pasos |
 |---|---|---|
-| `ci.yml` | PR a `develop`/`master` (y push a `feature/**`) | ruff, pytest + cobertura (96 tests, 97 %), cfn-lint, actionlint, shellcheck, build de imágenes; job agregador `ci-ok` (si falla, el PR no se puede integrar). |
+| `ci.yml` | PR a `master` y push a `master` | ruff, pytest + cobertura (96 tests, 97 %), cfn-lint, actionlint, shellcheck, build de imágenes; job agregador `ci-ok` (si falla, el PR no se puede integrar). |
 | `train.yml` | `workflow_dispatch` (periodo, Optuna, promover) y cron mensual opcional | OIDC -> lee S3; `attrition train --period P --no-auto-promote`; artefacto con métricas; job `promote` separado (outputs entre jobs: versión del modelo, champion antes/después) y resumen en el job summary. |
 | `cd.yml` | push a `master` | Build y push a ECR (tag = SHA, repos inmutables) -> deploy CloudFormation de batch y online en el environment `production` (aprobación manual) -> smoke test `/health`, `/model-info`, `/predict` con evidencia como artefacto. |
+| `release-please.yml` | push a `master` | Mantiene el PR `chore: release x.y.z` (CHANGELOG + versión); al mergearlo crea el tag `vX.Y.Z` y el GitHub Release. |
+| `pr-title.yml` / `pr-label.yml` | PR (abrir/editar) | Valida el título Conventional Commit; etiqueta según scope (`agent:data`, `agent:ml`, `agent:mlops`, `devops`). |
 
 **Despliegue online:** cada imagen nueva crea una versión de Lambda; CodeDeploy desplaza el
 alias `live` con canary 10 % durante 5 min y hace *rollback* automático si se disparan las
@@ -291,18 +301,37 @@ periodos y calibración de probabilidades. (6) Dashboard de drift en CloudWatch.
 4. MLflow Model Registry - `bank-attrition` con versiones y aliases `@champion` / `@challenger`.
 5. GitHub - PR con review aprobado y checks de CI en verde; PR bloqueado con CI en rojo.
 6. GitHub Actions - ejecución exitosa de `ci.yml`, `train.yml` (summary con versión/promoción) y `cd.yml` (deploy + smoke test).
-7. GitHub - reglas de protección de `master` y `develop`; environment `production`.
+7. GitHub - ruleset de `master` (PR + `ci-ok` + título Conventional Commit); environment `production`; release `v1.x.y` de release-please.
 8. S3 - `raw/202408/`, `scores/202408/scores_202408.csv` (primeras filas) y `monitoring/202408/`.
 9. EventBridge Scheduler + ECS - ejecución automática y logs en CloudWatch.
 10. API - `curl` a `/predict` con request/response; `/model-info`.
 11. Reporte de drift HTML (real y simulado) y alarma CloudWatch en estado ALARM + email SNS.
 12. AWS Budgets configurado.
 
+# Equipo
+
+| Integrante | Rol | Responsabilidad |
+|---|---|---|
+| Max Houston Ramírez Martel | Data Scientist y DevOps Engineer | Responsable técnico: revisa, aprueba y mergea todos los PRs |
+
+El equipo original fue de 4 integrantes; 3 no participaron (ver comunicación con docentes).
+
+**Agente de IA: attrition-bot[bot] (automatización, no integrante).** GitHub App que abre PRs
+desde ramas `bot/<personalidad>/...` con títulos Conventional Commit; sus personalidades **no son
+integrantes del equipo** y no aprueban ni mergean.
+
+| Personalidad | Área | Rama / título | Etiqueta |
+|---|---|---|---|
+| `data` | Data Engineering | `bot/data/...` / `feat(data): ...` | `agent:data` |
+| `ml` | ML Engineering | `bot/ml/...` / `feat(ml): ...` | `agent:ml` |
+| `mlops` | MLOps | `bot/mlops/...` / `feat(mlops): ...` | `agent:mlops` |
+
 # Declaración de uso de IA
 
-Se utilizaron asistentes de IA generativa como apoyo para: generación y
-revisión de código Python (paquete `attrition`, tests), plantillas CloudFormation, workflows de
-GitHub Actions, redacción y revisión de la documentación y de este informe. Todas las decisiones
-de diseño, los resultados numéricos (obtenidos al ejecutar el pipeline) y el código entregado
-fueron revisados, ejecutados y validados por el equipo, y todos los integrantes están en
-capacidad de explicarlos y defenderlos. *(Completar con el detalle por integrante.)*
+Se usó **Claude Code (Anthropic)** como asistente para: generación y revisión de código Python
+(paquete `attrition`, tests), plantillas CloudFormation, workflows de GitHub Actions, redacción y
+revisión de la documentación y de este informe. Todas las decisiones de diseño, los resultados
+numéricos (obtenidos al ejecutar el pipeline) y el código entregado fueron revisados, integrados y
+validados por el autor, quien está en capacidad de explicarlos y defenderlos. Los PRs
+automatizados los abre **attrition-bot[bot]** (GitHub App); la revisión, aprobación y el merge
+son siempre humanos.
