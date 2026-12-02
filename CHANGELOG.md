@@ -45,5 +45,5 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y 
   docker-compose.
 - Tests unitarios y de integración local (pytest).
 
-[Sin publicar]: https://github.com/utec-curso-mlops-2026-2/<REPO>/compare/v1.0.0...develop
-[1.0.0]: https://github.com/utec-curso-mlops-2026-2/<REPO>/releases/tag/v1.0.0
+[Sin publicar]: https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.0.0...master
+[1.0.0]: https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/releases/tag/v1.0.0
