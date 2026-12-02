@@ -31,14 +31,14 @@ jobs:
       - name: Token de la GitHub App (opcional)
         id: app-token
         if: env.HAS_APP == 'true'
-        uses: actions/create-github-app-token@v1.11.0
+        uses: actions/create-github-app-token@v3.4.0
         with:
           app-id: ${{ secrets.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
 
       - name: Release Please
         id: release
-        uses: googleapis/release-please-action@v4.1.3
+        uses: googleapis/release-please-action@v5.0.0
         with:
           token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
