@@ -18,12 +18,12 @@ es el nivel alcanzable al cerrar las brechas listadas.
 | 7 | Batch en AWS | 8 | En desarrollo | Excelente | Deploy + al menos una ejecución automática del scheduler. |
 | 8 | Online en AWS | 8 | En desarrollo | Excelente | Deploy + invocación real del endpoint. |
 | 9 | Monitoreo | 6 | **Excelente** | Excelente | Evidenciar el reporte en S3. |
-| 10 | Arquitectura y docs | 3 | **Excelente** | Excelente | - (completar integrantes en README) |
-| 11 | Contenido del informe | 6 | Bueno | Excelente | Completar nombres, capturas del anexo y exportar a PDF <= 10 págs. |
-| 12 | Comunicación / negocio | 4 | Bueno | Excelente | Validar supuestos económicos con el equipo; pulir resumen ejecutivo. |
+| 10 | Arquitectura y docs | 3 | **Excelente** | Excelente | - |
+| 11 | Contenido del informe | 6 | Bueno | Excelente | Completar capturas del anexo y exportar a PDF <= 10 págs. |
+| 12 | Comunicación / negocio | 4 | Bueno | Excelente | Validar supuestos económicos; pulir resumen ejecutivo. |
 | 13 | Demo funcional | 7 | n/a | Excelente | Ensayar guion; video de respaldo. |
-| 14 | Calidad de exposición | 3 | n/a | - | Depende del equipo. |
-| 15 | Defensa individual | 5 | n/a | - | Cada integrante debe dominar todos los componentes. |
+| 14 | Calidad de exposición | 3 | n/a | - | Depende del expositor. |
+| 15 | Defensa individual | 5 | n/a | - | El integrante debe dominar todos los componentes. |
 | B1 | Optuna en MLflow | 3 | **Excelente** | 3/3 | Mejora medida pero modesta (+0.0027 CV AUC). |
 | B2 | Reentrenamiento continuo | 4 | Bueno | 3-4/4 | Cron + champion/challenger implementados; falta una ejecución por schedule y disparo por drift. |
 | B3 | Monitoreo automatizado | 3 | Bueno | 3/3 | Simulación implementada; falta ver la alarma en ALARM + email SNS en AWS. |
@@ -31,12 +31,12 @@ es el nivel alcanzable al cerrar las brechas listadas.
 ## Detalle por criterio
 
 **1. Git / GitHub.** Hecho: `.gitignore` completo (datos, modelos, venv, credenciales, parámetros
-reales), `CODEOWNERS`, plantilla de PR e issues, dependabot, `CONTRIBUTING.md` (gitflow,
-Conventional Commits, reglas de PR), `docs/SETUP_GITHUB.md` con reparto de 18 PRs.
-Falta (equipo): crear el repo desde la plantilla, ramas `develop`/`feature/*`, reglas de
-protección, **commits y PRs propios de cada integrante con reviews cruzados**. Riesgo alto: si
-el código se sube en un único commit, el criterio cae a Insuficiente y la nota puede ajustarse
-individualmente.
+reales), `CODEOWNERS`, plantilla de PR e issues, dependabot, `CONTRIBUTING.md` (trunk-based,
+Conventional Commits validados en el título del PR, squash merge), release-please (SemVer) y
+etiquetado automático por scope. Desviación consciente: los lineamientos piden gitflow y se usa
+trunk-based (justificado en README §8 e informe §6). Equipo: un integrante activo (el original
+fue de 4; 3 no participaron, ver comunicación con docentes); los PRs automatizados los abre
+`attrition-bot[bot]` y todos los revisa y mergea el responsable técnico.
 
 **2. Pipeline de entrenamiento.** Scripts modulares en `src/attrition`, cruce clientes +
 requerimientos, split estratificado, preprocesamiento ajustado solo en train dentro del
@@ -82,10 +82,10 @@ frecuencia y criterios cuantitativos, y simulaciones con resultados reales.
 
 **10. Arquitectura y docs.** Diagrama Mermaid con todos los componentes y disparadores,
 secuencias, justificación de servicios, README con todas las secciones pedidas y mapeo R1-R10.
-Diagramas exportados a PNG (`docs/architecture/*.png`). Falta: nombres reales de integrantes.
+Diagramas exportados a PNG (`docs/architecture/*.png`).
 
 **11-12. Informe.** Borrador completo con las 9 secciones, números reales e impacto de negocio
-con supuestos explícitos. Falta: nombres, capturas, exportar a PDF y verificar <= 10 páginas.
+con supuestos explícitos. Falta: capturas, exportar a PDF y verificar <= 10 páginas.
 
 **Bonus.** B1 completo. B2: cron mensual condicionado a `RETRAIN_ENABLED` + promoción
 champion/challenger; para el máximo, mostrar una ejecución por schedule y, idealmente, conectar
