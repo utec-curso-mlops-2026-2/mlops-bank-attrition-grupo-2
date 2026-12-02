@@ -11,9 +11,10 @@
 ```mermaid
 flowchart LR
     subgraph GH["GitHub (utec-curso-mlops-2026-2)"]
-        DEV["Integrante<br/>feature/*"] -->|"PR a develop / master"| PR["Pull Request<br/>(review + CODEOWNERS)"]
+        DEV["Responsable técnico / attrition-bot<br/>rama corta feat/* o bot/*"] -->|"PR a master"| PR["Pull Request<br/>(título Conventional Commit<br/>+ revisión humana)"]
         PR -->|"evento pull_request"| CI["ci.yml<br/>ruff + pytest + cfn-lint +<br/>actionlint + docker build"]
-        CI -->|"check ci-ok requerido"| MERGE["merge a master"]
+        CI -->|"check ci-ok requerido"| MERGE["squash merge a master"]
+        MERGE -->|"push master"| REL["release-please.yml<br/>tag SemVer vX.Y.Z"]
         MERGE -->|"push master"| CD["cd.yml<br/>build/push + deploy CFN<br/>+ smoke test"]
         DISP["workflow_dispatch /<br/>cron día 2 (RETRAIN_ENABLED)"] --> TRAIN["train.yml<br/>train --period --no-auto-promote<br/>+ job promote"]
         SEC[("Secrets / Vars<br/>OIDC role, MLflow creds")]
@@ -73,8 +74,10 @@ flowchart LR
 
 | Evento | Workflow / servicio | Resultado |
 |---|---|---|
-| PR hacia `develop` o `master` | `ci.yml` | Lint, tests (pytest + cobertura), cfn-lint, actionlint, shellcheck, build de imágenes. Check `ci-ok` obligatorio para hacer merge. |
+| PR hacia `master` (y push a `master`) | `ci.yml` | Lint, tests (pytest + cobertura), cfn-lint, actionlint, shellcheck, build de imágenes. Check `ci-ok` obligatorio para hacer merge. |
 | Merge (push) a `master` | `cd.yml` | Build + push a ECR (tag = SHA), deploy de stacks `batch` y `online` (environment `production` con aprobación), smoke test del endpoint. |
+| Merge (push) a `master` | `release-please.yml` | PR `chore: release x.y.z` (CHANGELOG + versión); al mergearlo, tag SemVer `vX.Y.Z` y GitHub Release. |
+| PR abierto/editado | `pr-title.yml`, `pr-label.yml` | Valida título Conventional Commit; etiqueta `agent:data` / `agent:ml` / `agent:mlops` / `devops` según scope. |
 | `workflow_dispatch` o cron mensual (día 2) | `train.yml` | Entrenamiento (4 modelos + Optuna opcional), registro `@challenger`, job `promote` (compuerta + champion/challenger). |
 | Día 1 de cada mes 06:00 Lima | EventBridge Scheduler -> ECS Fargate | Scoring batch del mes anterior + reporte de drift + métricas CloudWatch. |
 | Llamada del asesor | API Gateway -> Lambda | Probabilidad de fuga + segmento + oferta sugerida + versión del modelo. |
@@ -85,7 +88,7 @@ flowchart LR
 ```mermaid
 sequenceDiagram
     autonumber
-    actor U as Integrante / cron
+    actor U as Responsable técnico / cron
     participant GA as GitHub Actions (train.yml)
     participant S3 as S3 raw/yyyymm
     participant TR as attrition train
