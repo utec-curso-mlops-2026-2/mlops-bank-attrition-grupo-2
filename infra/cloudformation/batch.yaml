@@ -356,6 +356,7 @@ Resources:
   # ---------------------------------------------------------------- Monitoring
   # El batch publica max_psi con dimensiones ModelName + Period (Period cambia cada mes), por eso
   # la alarma usa una consulta de CloudWatch Metrics Insights que agrega todas las series del modelo.
+  # "Period" es palabra reservada en Metrics Insights: los identificadores van entre comillas dobles.
   DriftAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -365,8 +366,8 @@ Resources:
         - Id: maxpsi
           Label: MaxPSI
           Expression: !Sub >-
-            SELECT MAX(${DriftMetricName}) FROM SCHEMA("${MetricsNamespace}", ModelName, Period)
-            WHERE ModelName = '${ModelName}'
+            SELECT MAX("${DriftMetricName}") FROM SCHEMA("${MetricsNamespace}", "ModelName", "Period")
+            WHERE "ModelName" = '${ModelName}'
           Period: 3600
           ReturnData: true
       EvaluationPeriods: 1
