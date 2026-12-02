@@ -5,12 +5,19 @@ riesgo aceptado para un proyecto académico.
 
 ## 1. Identidad: GitHub OIDC (sin access keys)
 
-- `base.yaml` crea el proveedor `token.actions.githubusercontent.com` y el rol `GitHubActionsRole`.
+- `base.yaml` crea el proveedor `token.actions.githubusercontent.com` y el rol `GitHubActionsOIDCRole`
+  (output `GitHubActionsRoleArn` -> secret `AWS_ROLE_ARN`).
 - La *trust policy* exige `aud = sts.amazonaws.com` y restringe `sub` a:
   - `repo:<org>/<repo>:ref:refs/heads/master`
-  - `repo:<org>/<repo>:ref:refs/heads/develop` (heredada de gitflow; con trunk-based y `develop`
-    eliminada no otorga acceso; se quitará en la próxima actualización del stack base)
   - `repo:<org>/<repo>:environment:production`
+  - `repo:<org>@<orgId>/<repo>@<repoId>:ref:refs/heads/master`
+  - `repo:<org>@<orgId>/<repo>@<repoId>:environment:production`
+  Las dos últimas son el *subject inmutable* que GitHub emite cuando el repo tiene
+  `use_immutable_subject: true` (incluye los IDs numéricos, parámetros `GitHubOrgId` y
+  `GitHubRepoId`; no cambia si el repo se renombra o transfiere). Sin ellas el rol rechaza el token
+  con `Not authorized to perform sts:AssumeRoleWithWebIdentity`.
+  Nota: el permission set SSO del curso no permite `iam:UpdateAssumeRolePolicy`; para cambiar la
+  trust policy se reemplaza el rol (nuevo logical ID) y se actualiza el secret `AWS_ROLE_ARN`.
   Forks, otras ramas y otros repos no pueden asumir el rol.
 - La GitHub App `attrition-bot[bot]` solo tiene permisos *Contents* y *Pull requests* sobre el
   repo; no accede a secrets, environments ni AWS, y sus PRs requieren aprobación humana.
@@ -22,7 +29,7 @@ riesgo aceptado para un proyecto académico.
 
 | Rol | Puede | No puede |
 |---|---|---|
-| `GitHubActionsRole` | push/pull a los 2 repos ECR; crear/actualizar change sets en stacks `utec-bank-attrition-*`; `iam:PassRole` **solo** del rol de ejecución de CloudFormation; leer/escribir `raw/`, `scores/`, `monitoring/`; `ecs:RunTask` en clusters del proyecto | crear recursos directamente, borrar stacks, leer `mlflow-artifacts/`, tocar IAM |
+| `GitHubActionsOIDCRole` | push/pull a los 2 repos ECR; crear/actualizar change sets en stacks `utec-bank-attrition-*`; `iam:PassRole` **solo** del rol de ejecución de CloudFormation; leer/escribir `raw/`, `scores/`, `monitoring/`; `ecs:RunTask` en clusters del proyecto | crear recursos directamente, borrar stacks, leer `mlflow-artifacts/`, tocar IAM |
 | `CfnExecutionRole` | lo que CloudFormation necesita para los stacks de la app; IAM limitado a roles/instance profiles bajo el path `/utec-bank-attrition/` | crear roles fuera del path del proyecto (evita escalamiento a admin) |
 | Task role batch | `GetObject` en `raw/` (y lectura de `mlflow-artifacts/`), `Get/PutObject` en `scores/` y `monitoring/`, `PutMetricData` solo en el namespace del proyecto | borrar objetos, leer otros prefijos |
 | Execution role batch | pull ECR, logs, leer **un** secreto (MLflow) | todo lo demás |
