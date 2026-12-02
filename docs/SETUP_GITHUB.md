@@ -1,69 +1,51 @@
 # Configuración del repositorio en GitHub
 
-Guía para crear el repositorio del equipo desde la plantilla del curso, traer este código con
-un historial que cumpla R1 (gitflow, commits y PRs de todos) y dejar listos secrets, variables,
-environment y reglas de protección.
+Repositorio: <https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2> (Grupo 2),
+creado desde la plantilla del curso. La versión `v1.0.0` se construyó con gitflow; desde entonces
+el proyecto usa **trunk-based development** (trunk `master`, ramas cortas, squash merge,
+Conventional Commits y SemVer con release-please; justificación en el README §8).
 
-## 1. Crear el repositorio desde la plantilla
+## 1. Repositorio y colaboradores
 
-1. Ir a <https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-template> >
-   **Use this template** > *Create a new repository*.
-2. Owner: `utec-curso-mlops-2026-2`; nombre: `mlops-bank-attrition-<equipo>`; visibilidad según
-   indicación del curso. **No** marcar "Include all branches".
-3. Settings > Collaborators and teams: agregar a todos los integrantes con rol *Write* (y crear el
-   team `equipo-<n>` si se usará en `CODEOWNERS`).
+1. Creado desde <https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-template>
+   (**Use this template**), owner `utec-curso-mlops-2026-2`.
+2. Integrante activo: Max Houston Ramírez Martel (responsable técnico). El equipo original fue de
+   4 integrantes; 3 no participaron (ver comunicación con docentes).
+3. Automatización: GitHub App `attrition-bot[bot]` instalada solo en este repo
+   ([`infra/GITHUB_APP.md`](infra/GITHUB_APP.md)).
 
-```bash
-gh repo create utec-curso-mlops-2026-2/mlops-bank-attrition-<equipo> \
-  --template utec-curso-mlops-2026-2/mlops-bank-attrition-template --private --clone
-cd mlops-bank-attrition-<equipo>
-git switch -c develop && git push -u origin develop
-gh repo edit --default-branch develop        # opcional: PRs apuntan a develop por defecto
-```
+## 2. Ajustes del repositorio (Settings > General)
 
-## 2. Traer este código **por PRs**, no en un solo commit
+- Default branch: `master`.
+- Pull Requests: solo **Allow squash merging** (default commit message: *Pull request title*);
+  desmarcar merge commits y rebase merging; marcar **Automatically delete head branches**.
+- Actions > General > Workflow permissions: *Read repository contents*; marcar **Allow GitHub
+  Actions to create and approve pull requests** (necesario para release-please con
+  `GITHUB_TOKEN` si aún no existe la App).
 
-El historial se evalúa: no copiar todo en un commit de `master`. Copiar el código por bloques
-funcionales, cada bloque en su `feature/*`, por el integrante responsable, con PR a `develop`
-revisado por otro integrante (orden sugerido en §5).
+## 3. Ruleset de `master`, CODEOWNERS y environment
 
-```bash
-# Cada integrante, en su máquina:
-git switch develop && git pull
-git switch -c feature/pipeline-features
-cp -r <ruta_de_este_proyecto>/src/attrition/{features.py,data.py,io.py} src/attrition/
-cp <ruta_de_este_proyecto>/tests/test_features.py tests/
-git add -p && git commit -m "feat(features): construir features de clientes y requerimientos"
-git push -u origin feature/pipeline-features && gh pr create --base develop --fill
-```
+**Ruleset** (Settings > Rules > Rulesets > New branch ruleset, target `master`):
 
-Antes del primer push revisar que **no** se suban `data/`, `outputs/`, `mlruns/`, `mlflow.db`,
-`.venv/`, `.env`, `infra/parameters/*.json` (`git status` + `.gitignore`).
+| Regla | Valor |
+|---|---|
+| Require a pull request (approvals) | 1, *Dismiss stale approvals*, *Require conversation resolution* |
+| Require status checks | `ci-ok` y `Conventional Commit title`; *Require branches up to date* |
+| Block force pushes / deletions | sí |
+| Bypass list | solo *Repository admin* (responsable técnico; GitHub no permite auto-aprobar sus propios PRs). La App **no** va en el bypass: sus PRs siempre necesitan aprobación humana |
 
-## 3. Protección de ramas, CODEOWNERS y environment
-
-**Rulesets / Branch protection** para `master` y `develop` (Settings > Rules > Rulesets):
-
-| Regla | `master` | `develop` |
-|---|---|---|
-| Require a pull request (approvals) | 1 + Code Owners | 1 |
-| Dismiss stale approvals on new commits | sí | sí |
-| Require status checks: `ci-ok` | sí | sí |
-| Require branches up to date | sí | sí |
-| Require conversation resolution | sí | sí |
-| Block force pushes / deletions | sí | sí |
-| Bypass list | vacía | vacía |
-
-El check `ci-ok` aparece en la lista recién después de la primera ejecución de `ci.yml` (abrir un
-PR de prueba primero).
+Los checks aparecen en la lista recién después de su primera ejecución (abrir un PR de prueba).
+`Conventional Commit title` (workflow `pr-title.yml`, `pull_request_target`) se ejecuta una vez que
+el workflow está en `master`.
 
 **CODEOWNERS:** reemplazar `@utec-curso-mlops-2026-2/equipo-mlops` en `.github/CODEOWNERS` por el
-team real o por los usuarios (`@usuario1 @usuario2`), p.ej. `/infra/ @usuario3` y
-`/src/attrition/ @usuario1 @usuario2`.
+usuario del responsable técnico si el team no existe.
 
-**Environment `production`** (Settings > Environments): *Required reviewers* = 1 integrante
-distinto del autor; *Deployment branches* = `master`. El job `deploy` de `cd.yml` espera esa
-aprobación.
+**Environment `production`** (Settings > Environments): *Required reviewers* = responsable técnico;
+*Deployment branches* = `master`. El job `deploy` de `cd.yml` espera esa aprobación.
+
+**Etiquetas:** `./scripts/create_labels.sh` (una vez) crea `agent:data`, `agent:ml`,
+`agent:mlops`, `devops` y las de dependabot.
 
 ## 4. Secrets y variables de Actions
 
@@ -77,6 +59,7 @@ Valores obtenidos de los outputs de los stacks (ver `docs/infra/DEPLOY.md` §3-�
 | `CFN_EXECUTION_ROLE_ARN` | output `CfnExecutionRoleArn` del stack base |
 | `MLFLOW_TRACKING_URI` | output `TrackingUri` del stack mlflow |
 | `MLFLOW_TRACKING_USERNAME` / `MLFLOW_TRACKING_PASSWORD` | secreto de Secrets Manager `AuthSecretArn` |
+| `APP_ID` / `APP_PRIVATE_KEY` | GitHub App `attrition-bot` (ver [`infra/GITHUB_APP.md`](infra/GITHUB_APP.md)) |
 
 **Variables:** `AWS_REGION`, `PROJECT_NAME`, `ENV_NAME`, `DATA_BUCKET`, `VPC_ID`, `SUBNET_IDS`,
 `MODEL_NAME`, `MODEL_ALIAS`, `ECR_BATCH_REPOSITORY`, `ECR_ONLINE_REPOSITORY`, `BASE_STACK_NAME`,
@@ -93,41 +76,27 @@ gh variable set RETRAIN_ENABLED --body "true"
 El stack base configura la confianza OIDC con `GitHubRepo=<org>/<repo>`: si el nombre del repo
 cambia, actualizar el parámetro y redeplegar el stack base.
 
-## 5. Reparto sugerido de ramas y PRs (4 integrantes)
+## 5. Flujo de trabajo diario (trunk-based)
 
-Cada fila es un PR a `develop` con autor y revisor distintos. Ajustar a 3 integrantes fusionando
-las columnas de I3 e I4.
+```bash
+git switch master && git pull --ff-only
+git switch -c feat/umbral-segmentos
+# ... commits atómicos, make lint test ...
+git push -u origin feat/umbral-segmentos
+gh pr create --base master --title "feat(ml): ajusta umbrales de segmento"
+# CI verde -> Squash and merge -> CD + release-please
+```
 
-| # | Rama | Autor | Revisor | Contenido |
-|---|---|---|---|---|
-| 1 | `feature/estructura-base` | I4 | I1 | `pyproject.toml`, `requirements*.txt`, `conda.yaml`, `.gitignore`, `Makefile`, `config/config.yaml` inicial, `src/attrition/{config,logging_utils,io}.py`, `tests/test_config.py` |
-| 2 | `feature/datos-features` | I1 | I2 | `data.py`, `features.py`, `tests/test_features.py`, `upload-raw` |
-| 3 | `feature/ci-workflow` | I3 | I4 | `.github/workflows/ci.yml`, composite action, PR template, CODEOWNERS, dependabot |
-| 4 | `feature/preprocesamiento-modelos` | I1 | I3 | `preprocessing.py`, `models.py`, `metrics.py`, `plots.py`, tests |
-| 5 | `feature/mlflow-tracking-train` | I2 | I1 | `tracking.py`, `train.py`, `tests/test_pipeline_e2e.py` (parte train) |
-| 6 | `feature/optuna-tuning` | I1 | I2 | `tuning.py` (bonus B1) |
-| 7 | `feature/model-registry` | I2 | I4 | `registry.py`, `promote`, `tests/test_registry.py` |
-| 8 | `feature/batch-scoring` | I2 | I3 | `batch.py`, `offers.py`, `score-batch`, tests |
-| 9 | `feature/drift-psi` | I4 | I2 | `monitoring.py`, `drift`, tests |
-| 10 | `feature/api-online` | I4 | I1 | `serving/`, `examples/`, `tests/test_api.py`, `tests/test_schemas.py` |
-| 11 | `feature/infra-base-mlflow` | I3 | I2 | `infra/cloudformation/{base,mlflow}.yaml`, parámetros ejemplo, `scripts/cfn_params.py` |
-| 12 | `feature/docker` | I3 | I4 | `docker/`, `.dockerignore`, `docker-compose.yml`, `scripts/local_s3_init.py` |
-| 13 | `feature/infra-batch-online` | I3 | I1 | `infra/cloudformation/{batch,online}.yaml`, `scripts/{batch_entrypoint,smoke_test}.sh` |
-| 14 | `feature/train-cd-workflows` | I3 | I2 | `train.yml`, `cd.yml`, `scripts/mlflow_model_info.py` |
-| 15 | `feature/feature-store` | I1 | I3 | `feature_store.py`, `publish-features`, `sagemaker-feature-store.yaml` |
-| 16 | `feature/simulacion-drift` | I2 | I4 | `simulation.py`, `simulate-drift`, tests (bonus B3) |
-| 17 | `feature/docs` | I4 + todos | I1 | README, `docs/`, `CONTRIBUTING.md`, `CHANGELOG.md` |
-| 18 | `release/1.0.0` | I4 | I3 | PR `develop` -> `master` (dispara CD), tag `v1.0.0` |
+PRs del agente: `attrition-bot[bot]` usa ramas `bot/<data|ml|mlops>/...` y
+`scripts/bot_pr.sh`; cada PR lo revisa y aprueba el responsable técnico antes del squash merge.
+Releases: mergear el PR `chore: release x.y.z` de release-please crea el tag `vX.Y.Z`.
 
-Tras cada merge a `develop`, el resto hace `git pull` y rebase de sus ramas. Usar
-Conventional Commits (ver `CONTRIBUTING.md`) y varios commits por PR (no uno gigante).
+## 6. Migración de gitflow a trunk-based (una vez)
 
-## 6. Primer flujo completo
-
-1. PR #1-#3 mergeados -> el CI ya corre en cada PR.
-2. Desplegar `base` y `mlflow` (DEPLOY.md), cargar secrets/vars, subir datos a S3.
-3. Ejecutar **Train** (workflow_dispatch) desde `develop` -> modelo `@champion` en el Registry remoto.
-4. PR `release/1.0.0` (o `develop`) -> `master`, aprobar el environment `production` -> CD
-   despliega batch + online y corre el smoke test.
-5. Ejecutar el batch manualmente una vez y esperar (o adelantar con `ScheduleExpression`) una
-   ejecución **automática** del scheduler para la evidencia de R7.
+1. Mergear (squash) el PR `feat/trunk-based` hacia `master`.
+2. Aplicar §2 (solo squash, borrar ramas) y §3 (ruleset de `master`); eliminar la regla de `develop`.
+3. Cerrar los PRs de dependabot abiertos contra `develop` (se recrean contra `master`).
+4. Borrar `develop`: `git push origin --delete develop` (y ramas `release/*`, `hotfix/*` si existen).
+5. Crear la GitHub App y los secrets `APP_ID` / `APP_PRIVATE_KEY`; ejecutar
+   `./scripts/create_labels.sh`.
+6. Ejecutar **Train** (workflow_dispatch) desde `master` cuando se necesite un nuevo champion.
