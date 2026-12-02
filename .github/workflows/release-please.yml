@@ -1,0 +1,56 @@
+name: Release Please
+
+# SemVer automatico a partir de Conventional Commits en master (trunk-based):
+#  - Cada push a master actualiza (o abre) el PR "chore: release x.y.z" con CHANGELOG.md,
+#    version de pyproject.toml y src/attrition/__init__.py.
+#  - Al mergear ese PR (revision humana) se crea el tag vX.Y.Z y el GitHub Release.
+#  - feat -> MINOR, fix/perf -> PATCH, "!" o BREAKING CHANGE -> MAJOR.
+# Si existen los secrets APP_ID / APP_PRIVATE_KEY (GitHub App attrition-bot) se usa su token para
+# que el PR de release dispare CI; si no, se usa GITHUB_TOKEN (ver docs/infra/GITHUB_APP.md).
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      HAS_APP: ${{ secrets.APP_ID != '' }}
+    steps:
+      - name: Token de la GitHub App (opcional)
+        id: app-token
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@v1.11.0
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Release Please
+        id: release
+        uses: googleapis/release-please-action@v4.1.3
+        with:
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      - name: Summary
+        env:
+          RELEASE_CREATED: ${{ steps.release.outputs.release_created }}
+          TAG_NAME: ${{ steps.release.outputs.tag_name }}
+        run: |
+          if [[ "$RELEASE_CREATED" == "true" ]]; then
+            echo "### Release publicado: \`$TAG_NAME\`" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Sin release nuevo (PR de release actualizado si hay commits releasables)" >> "$GITHUB_STEP_SUMMARY"
+          fi
