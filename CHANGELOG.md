@@ -4,6 +4,20 @@ Todos los cambios relevantes del proyecto se documentan en este archivo.
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado
 [SemVer](https://semver.org/lang/es/).
 
+## [1.0.1](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.0.0...v1.0.1) (2026-12-02)
+
+
+### Corregido
+
+* **devops:** corrige lectura de status en smoke test ([#16](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/16)) ([65a87d3](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/65a87d3e924a4941eb9aa44d23e3a5d79d58ec6f))
+* **devops:** soporta subject OIDC inmutable de GitHub ([#14](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/14)) ([04cae21](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/04cae2104b1c20e11ab2d0b00acd19e8f2b4b925))
+* **mlops:** corrige expresion de la alarma de drift ([#15](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/15)) ([e18d5b7](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/e18d5b7ce2506a0cfd67021b43e4a7257b2490a2))
+
+
+### CI/CD
+
+* **devops:** migra de gitflow a trunk-based ([#8](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/8)) ([d2b989f](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/d2b989f678d4ebb905d3f13d3a435db0482bafb7))
+
 ## [Sin publicar]
 
 ### Agregado
