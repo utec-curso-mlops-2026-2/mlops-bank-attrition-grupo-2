@@ -147,7 +147,7 @@ sequenceDiagram
 |---|---|---|
 | Batch mensual (~14 k clientes, < 2 min) | ECS Fargate + EventBridge Scheduler | SageMaker Batch Transform: exige empaquetar el modelo como SageMaker Model con contenedor de inferencia y no ejecuta el paso de drift ni escribe la tabla de negocio; AWS Batch agrega compute environment y colas innecesarias para 1 tarea/mes. |
 | Inferencia online de baja demanda | Lambda (imagen de contenedor) + API Gateway HTTP API | SageMaker real-time endpoint: instancia 24/7 (decenas de USD/mes como mínimo) frente a ~USD 0 en Lambda para el volumen del caso; Lambda admite imágenes de hasta 10 GB (LightGBM + MLflow ~1 GB). El cold start (5-15 s) se mitiga con `ProvisionedConcurrency` durante la demo. |
-| Tracking + Registry compartido | MLflow en EC2 (t3.small) con artefactos en S3 y basic-auth | SageMaker managed MLflow: costo mínimo mayor; documentado como alternativa en `docs/infra/DEPLOY.md`. |
+| Tracking + Registry compartido | MLflow en EC2 (t3.medium; t3.small se quedaba sin memoria) con artefactos en S3 y basic-auth | SageMaker managed MLflow: costo mínimo mayor; documentado como alternativa en `docs/infra/DEPLOY.md`. |
 | Feature Store (opcional) | SageMaker Feature Store (online + offline) | El esquema lo genera `build_features` (misma función en train, batch y online). |
 | CI/CD y credenciales | GitHub Actions + OIDC (sin access keys) + environment `production` | Access keys en secrets: riesgo de fuga y rotación manual. |
 | Monitoreo y costos | CloudWatch (logs, métricas, alarmas) + SNS + AWS Budgets | - |

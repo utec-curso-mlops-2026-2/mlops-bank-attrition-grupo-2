@@ -175,16 +175,16 @@ curl -s -X POST "$API_URL/predict" -H "Content-Type: application/json" \
 }
 ```
 
-**Response 200** (obtenida con el modelo champion v3):
+**Response 200** (respuesta real del endpoint desplegado en AWS, modelo `bank-attrition` v1 `@champion`, 02/12/2026; `request_id` es el header `X-Request-ID` enviado):
 
 ```json
 {
   "id_cliente": 31419,
-  "probabilidad_fuga": 0.491248,
+  "probabilidad_fuga": 0.547646,
   "segmento_riesgo": "alto",
   "oferta_retencion_sugerida": "Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos",
   "regla_oferta": "atencion_preferente",
-  "version_modelo": "3",
+  "version_modelo": "1",
   "model_alias": "champion",
   "request_id": "demo-0001"
 }

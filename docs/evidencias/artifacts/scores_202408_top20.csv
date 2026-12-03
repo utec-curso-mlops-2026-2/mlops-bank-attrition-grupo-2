@@ -1,0 +1,21 @@
+id_cliente,probabilidad_fuga,decil,segmento_riesgo,fecha_score,periodo,version_modelo,model_alias,run_id,oferta_retencion_sugerida
+87349,0.902832,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos
+25798,0.902476,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+81411,0.886211,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+10870,0.885046,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+28883,0.879299,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos
+38665,0.877805,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+46815,0.876677,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Tasa preferencial en ahorros / deposito a plazo
+75602,0.874712,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+25532,0.874014,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Tasa preferencial en ahorros / deposito a plazo
+89547,0.873303,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+66107,0.870107,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Tasa preferencial en ahorros / deposito a plazo
+58335,0.867272,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos
+60578,0.867127,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+86224,0.866895,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+42468,0.865687,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos
+8800,0.864157,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Tasa preferencial en ahorros / deposito a plazo
+22873,0.863459,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+18683,0.862072,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Tasa preferencial en ahorros / deposito a plazo
+57055,0.861388,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Beneficio por traslado de nomina (bono + exoneracion de comisiones)
+3145,0.859782,1,alto,2026-12-02,202408,1,champion,b9fb372d7fe44d9496a6067dbc91dfcf,Tasa preferencial en ahorros / deposito a plazo

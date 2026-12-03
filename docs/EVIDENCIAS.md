@@ -1,6 +1,8 @@
 # Checklist de evidencias por criterio de la rúbrica
 
-Guardar las capturas en `docs/evidencias/` con el prefijo del criterio (p.ej.
+Evidencias reales ya recolectadas (batch manual + automático, scores, drift, online) en
+[`docs/evidencias/`](evidencias/README.md), que también lista las capturas pendientes con su
+nombre de archivo exacto. Guardar las capturas en `docs/evidencias/img/` con el prefijo del criterio (p.ej.
 `c04_mlflow_runs_anidados.png`) e insertarlas en el anexo del informe (§9). Marcar `[x]` al
 capturar. "Local" = ya se puede capturar con la corrida local; "AWS" = requiere el despliegue.
 

@@ -1,0 +1,47 @@
+{
+  "taskArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task/utec-bank-attrition-prod-batch/9f792f98683243f99139c4ef5ba15f22",
+  "taskDefinitionArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task-definition/utec-bank-attrition-prod-batch-scoring:3",
+  "clusterArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:cluster/utec-bank-attrition-prod-batch",
+  "startedBy": "chronos-schedule/utec-bank-attrition",
+  "group": "family:utec-bank-attrition-prod-batch-scoring",
+  "launchType": "FARGATE",
+  "platformVersion": "1.4.0",
+  "cpu": "1024",
+  "memory": "2048",
+  "createdAt": "2026-12-02T08:01:13.986000-05:00",
+  "startedAt": "2026-12-02T08:01:50.592000-05:00",
+  "stoppedAt": "2026-12-02T08:02:32.247000-05:00",
+  "stopCode": "EssentialContainerExited",
+  "stoppedReason": "Essential container in task exited",
+  "lastStatus": "STOPPED",
+  "tags": [
+    {
+      "key": "Project",
+      "value": "utec-bank-attrition"
+    },
+    {
+      "key": "ImageTag",
+      "value": "48a63c1201d9e8d509858aa48247cbdae8f6596c"
+    },
+    {
+      "key": "Env",
+      "value": "prod"
+    },
+    {
+      "key": "aws:ecs:clusterName",
+      "value": "utec-bank-attrition-prod-batch"
+    },
+    {
+      "key": "GitSha",
+      "value": "48a63c1201d9e8d509858aa48247cbdae8f6596c"
+    }
+  ],
+  "containers": [
+    {
+      "name": "batch",
+      "exitCode": 0,
+      "lastStatus": "STOPPED",
+      "image": "<ACCOUNT_ID>.dkr.ecr.us-east-1.amazonaws.com/utec-bank-attrition-batch:48a63c1201d9e8d509858aa48247cbdae8f6596c"
+    }
+  ]
+}
