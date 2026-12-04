@@ -1,0 +1,109 @@
+{
+  "n_variables": 150,
+  "max_psi": 0.0013668931298793467,
+  "n_estable": 150,
+  "n_alerta": 0,
+  "n_critico": 0,
+  "score_psi": 0.0005766635809581161,
+  "score_estado": "estable",
+  "thresholds": {
+    "alerta": 0.1,
+    "critico": 0.25
+  },
+  "top_variables": [
+    {
+      "variable": "NRO_ACCES_TOTAL_mean",
+      "tipo": "numeric",
+      "psi": 0.0013668931298793467,
+      "estado": "estable"
+    },
+    {
+      "variable": "RANG_SDO_PASIVO_MENOS0",
+      "tipo": "categorical",
+      "psi": 0.0012593048794055815,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_TOTAL_last_vs_mean",
+      "tipo": "numeric",
+      "psi": 0.0009727078802233126,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_std",
+      "tipo": "numeric",
+      "psi": 0.00086973253708024,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_TOTAL_std",
+      "tipo": "numeric",
+      "psi": 0.0008668947687040848,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_mean",
+      "tipo": "numeric",
+      "psi": 0.0008424569300369105,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_max",
+      "tipo": "numeric",
+      "psi": 0.0007858878986204631,
+      "estado": "estable"
+    },
+    {
+      "variable": "EDAD",
+      "tipo": "numeric",
+      "psi": 0.0007843573863979467,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ENTID_SSFF_mean",
+      "tipo": "numeric",
+      "psi": 0.0007347984394002534,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_TOTAL_max",
+      "tipo": "numeric",
+      "psi": 0.0007241908206263025,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_slope",
+      "tipo": "numeric",
+      "psi": 0.0006672666497418235,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_last_vs_mean",
+      "tipo": "numeric",
+      "psi": 0.0006559130073439123,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_MENOS2",
+      "tipo": "numeric",
+      "psi": 0.0006542951944449931,
+      "estado": "estable"
+    },
+    {
+      "variable": "RANG_INGRESO",
+      "tipo": "categorical",
+      "psi": 0.0006541617723784008,
+      "estado": "estable"
+    },
+    {
+      "variable": "NRO_ACCES_CANAL3_MENOS3",
+      "tipo": "numeric",
+      "psi": 0.0006434822667477646,
+      "estado": "estable"
+    }
+  ],
+  "estado_global": "estable",
+  "period": "202408",
+  "model_version": "1",
+  "generated_at": "2026-12-02T12:51:27.933975+00:00"
+}

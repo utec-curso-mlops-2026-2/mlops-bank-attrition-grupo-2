@@ -9,12 +9,12 @@ participaron, ver comunicación con docentes) y responde sobre cualquier compone
 
 | Cuándo | Tarea | Responsable |
 |---|---|---|
-| T-1 día | `make mlflow-start` (o redeploy del stack mlflow) y verificar login en la UI | MLOps |
-| T-1 día | Actions > **CD** > Run workflow (stacks batch + online) y smoke test en verde | MLOps |
-| T-1 día | Ejecutar el batch una vez (`RunTaskCommand`) para tener `scores/` y `monitoring/` frescos | MLE |
+| T-60 min | `aws sso login --profile mlops-labs` y `AWS_PROFILE=mlops-labs make mlflow-start` (la EC2 queda detenida para ahorrar; sin MLflow el batch y la API no cargan el modelo) y verificar login en la UI | MLOps |
+| T-1 día | Actions > **CD** > Run workflow (stacks batch + online) y smoke test en verde (hecho 02/12, run 46884448996) | MLOps |
+| T-1 día | Ejecutar el batch una vez (`RunTaskCommand`) para tener `scores/` y `monitoring/` frescos (hecho 02/12: manual + automática) | MLE |
 | T-1 día | Crear la rama corta `feat/demo-umbral-segmento` desde `master` con un cambio pequeño (p.ej. comentario en `config.yaml` o test nuevo) **sin abrir el PR**. Opcional: dejar listo un PR de `attrition-bot[bot]` (`bot/ml/...`) para mostrar la revisión humana | DS |
 | T-1 día | Grabar el **video de respaldo** (checklist §6) | Max |
-| T-60 min | `ProvisionedConcurrency=1` en el stack online (evita cold start) o invocar `/health` 2-3 veces | MLOps |
+| T-10 min | Invocar `/health` y `/predict` 2-3 veces (cold start ~19 s) o `ProvisionedConcurrency=1` | MLOps |
 | T-60 min | Pestañas abiertas: GitHub (PRs, Actions), MLflow (experimento + Registry), consola S3, CloudWatch (alarmas + logs), terminal con `API_URL` exportada | Todos |
 | T-60 min | Plan B local probado: `make compose-up` + `curl localhost:8080/health` | MLE |
 
@@ -22,15 +22,15 @@ participaron, ver comunicación con docentes) y responde sobre cualquier compone
 
 | Min | Bloque | Quién | Qué se muestra / dice |
 |---|---|---|---|
-| 0-2 | Problema y valor | Max | Fuga 15.5 %; dos formas de consumo (campaña mensual y contact center); resultado: contactando al 20 % de mayor riesgo se captura el 60.4 % de las fugas (3x vs azar). |
-| 2-5 | Arquitectura | Max | Diagrama (`docs/architecture/architecture.md`): GitHub -> MLflow -> ECR -> ECS/Lambda; S3 por fecha de corte; disparadores PR / merge / schedule; por qué Fargate y Lambda (costo, cold start, tamaño). |
-| 5-8 | **PR que dispara el CI** | Max | Abrir PR `feat/demo-umbral-segmento` -> `master` con título `feat(ml): ajusta umbral de segmento` (trunk-based). Mostrar checks corriendo (`lint-test`, `infra-lint`, `docker-build`, `ci-ok`, `Conventional Commit title`), etiqueta automática `agent:ml`, plantilla de PR, ruleset de `master` (no se puede mergear sin CI verde; los PRs de `attrition-bot[bot]` requieren aprobación humana). Explicar en 30 s por qué trunk-based en vez de gitflow y cómo release-please genera la versión SemVer. Mientras corre, mostrar un PR anterior ya mergeado con review aprobado y su job summary (cobertura). |
-| 8-11 | Datos y entrenamiento | Max | S3 `raw/202408/`; run de `train.yml` previo (summary: versión, champion antes/después). En MLflow: run padre + hijos (5 modelos, trials Optuna anidados), comparación AUC/KS/captura, ROC e importancia, tags `git_commit` y `data_version`. |
-| 11-13 | **Modelo en el Registry** | Max | `bank-attrition`: versiones, alias `@champion` / `@challenger`, compuerta (AUC >= 0.70, KS >= 0.30, gap <= 0.05). Contar el caso real: v4 empató con v3 y **no** se promovió. Signature + input example + requirements del modelo. |
-| 13-15 | **Batch en S3** | Max | EventBridge Scheduler (cron día 1) -> ejecución ECS y logs en CloudWatch. S3 `scores/202408/scores_202408.csv` (columnas id, probabilidad, decil, segmento, fecha, versión, oferta). Reporte `monitoring/202408/drift_report_202408.html` (estable, max PSI 0.0014). |
-| 15-17 | Monitoreo y simulación | Max | `attrition simulate-drift -p 202408 -s combined --publish-cloudwatch` (o mostrar el resultado pregrabado): semáforo crítico, alarma `psi-drift` en ALARM y email SNS. Concept shift: PSI 0 pero AUC cae -> criterio de reentrenamiento (plan de monitoreo). |
-| 17-19 | **Invocación online** | Max | `./scripts/smoke_test.sh` o `curl` a `/model-info` y `/predict` con `examples/request.json` (prob 0.49, segmento alto, oferta, versión 3). Un request inválido -> 422 con errores claros. Mencionar canary 10 % + rollback por alarma. |
-| 19-20 | Cierre | Max | Costos (~USD 3/mes demo, Budget), limitaciones y trabajo futuro (next-best-offer, reentrenamiento por drift). |
+| 0-2 | Problema y valor | Max | Fuga 15.5 %; dos formas de consumo (campaña mensual y contact center); resultado: contactando al 20 % de mayor riesgo se captura el 60.2 % de las fugas (3x vs azar; lift top 10 % = 4.0). |
+| 2-5 | Arquitectura | Max | Diagrama (`docs/architecture/architecture.md`): 4 stacks CloudFormation (base, mlflow en EC2 t3.medium, batch, online); GitHub (OIDC, environment `production`) -> MLflow -> ECR -> ECS/Lambda; S3 por fecha de corte; disparadores PR / merge / schedule; por qué Fargate y Lambda (costo, cold start, tamaño). |
+| 5-8 | **PR que dispara el CI** | Max | Abrir PR `feat/demo-umbral-segmento` -> `master` con título `feat(ml): ajusta umbral de segmento` (trunk-based). Mostrar checks corriendo (`lint-test`, `infra-lint`, `docker-build`, `ci-ok`, `Conventional Commit title`), etiqueta automática `agent:ml`, plantilla de PR, regla de trabajo: solo se mergea con CI verde (GitHub Free no permite *branch protection* en repos privados: se cumple por disciplina, limitación declarada en el informe); los PRs de `attrition-bot[bot]` los revisa y mergea el humano. Explicar en 30 s por qué trunk-based en vez de gitflow y cómo release-please genera la versión SemVer. Mientras corre, mostrar los PRs #14, #15 y #16 (bugs reales del despliegue: subject OIDC, palabra reservada `Period`, smoke test) y el CD verde del release 1.0.1. |
+| 8-11 | Datos y entrenamiento | Max | S3 `raw/202408/`; run de `train.yml` previo (summary: versión, champion antes/después). En MLflow: runs de entrenamiento (4 modelos; Optuna con runs anidados en la experimentación), comparación AUC/KS/captura, ROC e importancia, tags `git_commit` y `data_version`. Nota: `train.yml` aún no tiene ejecución en Actions; el modelo se registró con el mismo CLI contra el tracking server. |
+| 11-13 | **Modelo en el Registry** | Max | `bank-attrition` **v1 `@champion`** = HistGradientBoosting (AUC test 0.8398, KS 0.516, lift top 10 % 4.0); compuerta (AUC >= 0.70, KS >= 0.30, gap <= 0.05). Signature + input example + requirements del modelo. Mencionar que el LightGBM+Optuna local (AUC 0.842) solo mejora 0.002: candidato a `@challenger`. |
+| 13-15 | **Batch en S3** | Max | EventBridge Scheduler `cron(0 6 1 * ? *)` America/Lima -> tarea ECS `9f792f98...` iniciada por **`chronos-schedule`** el 02/12 08:01 (exit 0, 14 000 clientes en 42 s) y sus logs en CloudWatch. S3 `scores/202408/scores_202408.csv` (versionado; columnas `id_cliente`, `probabilidad_fuga`, `decil`, `segmento_riesgo`, `fecha_score`, `periodo`, `version_modelo`, `model_alias`, `run_id`, `oferta_retencion_sugerida`). Reporte `monitoring/202408/drift_report_202408.html` (150 variables estables, max PSI 0.0014, PSI score 0.0006). Runs `batch-score-202408` y `drift-202408` en MLflow. |
+| 15-17 | Monitoreo y simulación | Max | `attrition simulate-drift -p 202408 -s combined --publish-cloudwatch` (o mostrar el resultado pregrabado): semáforo crítico, alarma `psi-drift` en ALARM y email SNS. Evidencia real ya obtenida: los cold starts del deploy dispararon la alarma `api-latency-p95` y llegó el correo SNS. Concept shift: PSI 0 pero AUC cae -> criterio de reentrenamiento (plan de monitoreo). |
+| 17-19 | **Invocación online** | Max | `./scripts/smoke_test.sh` o `curl` a `https://zc3dk9q0s6.execute-api.us-east-1.amazonaws.com/predict` con `examples/request.json`: cliente 31419 -> `probabilidad_fuga` 0.547646, `segmento_riesgo` alto, `regla_oferta` atencion_preferente, `version_modelo` "1", `model_alias` champion (igual al batch). ~0.5 s en caliente, ~19 s en cold start. Un request inválido -> 422 con errores claros. Mencionar canary 10 % + rollback por alarma. |
+| 19-20 | Cierre | Max | Costos (~USD 1.2/día con MLflow encendido, Budget USD 20, `make teardown` tras la demo), limitaciones (riesgo del schedule en enero: `raw/202612/` no existe; GitHub Free sin branch protection) y trabajo futuro (next-best-offer, reentrenamiento por drift). |
 
 Al terminar: si el CI del PR quedó en verde, hacer **Squash and merge** en vivo y mostrar cómo
 release-please actualiza el PR `chore: release x.y.z` (opcional, solo si sobra tiempo).
@@ -69,7 +69,7 @@ API_URL=http://localhost:8080 ./examples/invoke.sh
 ```
 
 Si Docker tampoco está disponible: `attrition serve` + `mlflow ui` sobre `sqlite:///mlflow.db`
-(la corrida local ya tiene los modelos v1-v4 y el alias champion).
+(la corrida local tiene su propio registro con varias versiones; en AWS el champion es v1).
 
 ## 4. Preguntas probables del jurado (y quién responde)
 
@@ -86,7 +86,7 @@ Si Docker tampoco está disponible: `attrition serve` + `mlflow ui` sobre `sqlit
 
 | Riesgo | Mitigación |
 |---|---|
-| Cold start de la Lambda (>10 s) | Provisioned concurrency o "calentar" con `/health` antes de empezar. |
+| Cold start de la Lambda (~19 s medido) | Provisioned concurrency o "calentar" con `/health` antes de empezar. |
 | La EIP/URL de MLflow cambió | Actualizar el secret `MLFLOW_TRACKING_URI` el día anterior. |
 | El CI tarda más de 5 min | Mostrar un PR anterior ya verde mientras corre. |
 | Sin conexión | Plan B local o video de respaldo. |

@@ -1,0 +1,25 @@
+{
+  "taskArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task/utec-bank-attrition-prod-batch/2c336bfafea0452ea387b95d009e2ff0",
+  "taskDefinitionArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task-definition/utec-bank-attrition-prod-batch-scoring:3",
+  "clusterArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:cluster/utec-bank-attrition-prod-batch",
+  "startedBy": "manual-evidencia-r7",
+  "group": "family:utec-bank-attrition-prod-batch-scoring",
+  "launchType": "FARGATE",
+  "platformVersion": "1.4.0",
+  "cpu": "1024",
+  "memory": "2048",
+  "createdAt": "2026-12-02T07:50:36.416000-05:00",
+  "startedAt": null,
+  "stoppedAt": null,
+  "stopCode": null,
+  "stoppedReason": null,
+  "lastStatus": "PROVISIONING",
+  "tags": [],
+  "containers": [
+    {
+      "name": "batch",
+      "exitCode": null,
+      "lastStatus": "PENDING"
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+    "ActionAfterCompletion": "NONE",
+    "Arn": "arn:aws:scheduler:us-east-1:<ACCOUNT_ID>:schedule/default/utec-bank-attrition-prod-monthly-scoring",
+    "CreationDate": "2026-12-02T07:18:43.075000-05:00",
+    "Description": "Batch scoring mensual (dia 1, periodo = mes anterior).",
+    "FlexibleTimeWindow": {
+        "Mode": "OFF"
+    },
+    "GroupName": "default",
+    "LastModificationDate": "2026-12-02T08:02:43.643000-05:00",
+    "Name": "utec-bank-attrition-prod-monthly-scoring",
+    "ScheduleExpression": "cron(0 6 1 * ? *)",
+    "ScheduleExpressionTimezone": "America/Lima",
+    "State": "ENABLED",
+    "Target": {
+        "Arn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:cluster/utec-bank-attrition-prod-batch",
+        "EcsParameters": {
+            "EnableECSManagedTags": true,
+            "LaunchType": "FARGATE",
+            "NetworkConfiguration": {
+                "awsvpcConfiguration": {
+                    "AssignPublicIp": "ENABLED",
+                    "SecurityGroups": [
+                        "sg-012798c451089f6d3"
+                    ],
+                    "Subnets": [
+                        "subnet-074062345d810daee",
+                        "subnet-0f251f43946637202"
+                    ]
+                }
+            },
+            "PlatformVersion": "LATEST",
+            "PropagateTags": "TASK_DEFINITION",
+            "TaskCount": 1,
+            "TaskDefinitionArn": "arn:aws:ecs:us-east-1:<ACCOUNT_ID>:task-definition/utec-bank-attrition-prod-batch-scoring:3"
+        },
+        "RetryPolicy": {
+            "MaximumEventAgeInSeconds": 3600,
+            "MaximumRetryAttempts": 2
+        },
+        "RoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/utec-bank-attrition/utec-bank-attrition-batch-SchedulerRole-UV1u85Ju7Xo1"
+    }
+}
