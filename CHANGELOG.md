@@ -4,6 +4,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo.
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado
 [SemVer](https://semver.org/lang/es/).
 
+## [1.0.2](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.0.1...v1.0.2) (2026-12-04)
+
+
+### Documentación
+
+* completar informe técnico con evidencias reales ([#17](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/17)) ([d39c75b](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/d39c75b4763b63940d8c6324da0b4f50d0c5389d))
+
 ## [1.0.1](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.0.0...v1.0.1) (2026-12-02)
 
 
