@@ -4,6 +4,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo.
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado
 [SemVer](https://semver.org/lang/es/).
 
+## [1.0.3](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.0.2...v1.0.3) (2026-12-04)
+
+
+### Build y dependencias
+
+* **deps:** consolida actualizaciones de Dependabot ([#19](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/19)) ([601d6b1](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/601d6b114be1e0c4572d8e56facd5915a4c84e44))
+
 ## [1.0.2](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.0.1...v1.0.2) (2026-12-04)
 
 
