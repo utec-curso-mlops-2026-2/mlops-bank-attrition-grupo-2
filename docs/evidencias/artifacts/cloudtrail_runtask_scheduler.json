@@ -1,0 +1,9 @@
+{
+  "eventTime": "2026-12-02T13:01:14Z",
+  "eventName": "RunTask",
+  "eventSource": "ecs.amazonaws.com",
+  "role": "utec-bank-attrition-batch-SchedulerRole-UV1u85Ju7Xo1",
+  "startedBy": "chronos-schedule/utec-bank-attrition",
+  "cluster": "arn:aws:ecs:us-east-1:************:cluster/utec-bank-attrition-prod-batch",
+  "taskDefinition": "arn:aws:ecs:us-east-1:************:task-definition/utec-bank-attrition-prod-batch-scoring:3"
+}

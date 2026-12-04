@@ -13,28 +13,29 @@ de cuenta se reemplazó por `<ACCOUNT_ID>`). No contienen secretos, tokens ni cr
 | [`artifacts/scores_202408_top20.csv`](artifacts/scores_202408_top20.csv) | Primeras 20 filas de `s3://.../scores/202408/scores_202408.csv` (14 000 filas en total) | R7 |
 | [`artifacts/drift_summary_202408.json`](artifacts/drift_summary_202408.json) | Resumen PSI: 150/150 estables, max PSI 0.0014, PSI score 0.0006 | R9 |
 | [`artifacts/drift_psi_202408.csv`](artifacts/drift_psi_202408.csv) | PSI por variable (150 filas) | R9 |
+| [`artifacts/cloudtrail_runtask_scheduler.json`](artifacts/cloudtrail_runtask_scheduler.json) | Evento CloudTrail `RunTask` (2026-12-02T13:01:14Z) del rol `SchedulerRole`, `startedBy = chronos-schedule/utec-bank-attrition` (reemplaza la captura de ECS) | R7 |
 
-## Capturas pendientes (las toma el responsable humano)
+## Capturas (tomadas el 02-03/12/2026)
 
-Guardar cada imagen en `docs/evidencias/img/` con **exactamente** este nombre y regenerar el PDF
-con `./docs/informe/build_pdf.sh` (mientras falten, el PDF muestra un recuadro "Captura
-pendiente"). Tapar cualquier correo personal, IP pública del servidor MLflow o valor de secreto.
+Guardadas en `docs/evidencias/img/` e incluidas en el anexo del PDF (`./docs/informe/build_pdf.sh`).
+En las capturas de consola se taparon el ID de cuenta, el correo de la cuenta y la IP pública del
+servidor MLflow.
 
-| # | Archivo | Qué capturar |
+| # | Archivo | Qué muestra |
 |---|---|---|
-| 1 | `c04_mlflow_runs.png` | MLflow UI (tracking server en AWS): experimento con los runs de entrenamiento y los runs `batch-score-202408` y `drift-202408`. Requiere `AWS_PROFILE=mlops-labs make mlflow-start`. |
-| 2 | `c05_mlflow_registry_champion.png` | Models > `bank-attrition`: versión 1 con alias `@champion` (idealmente con signature visible). |
-| 3 | `c06_actions_cd_verde.png` | Actions > CD > run 46884448996 (release 1.0.1): jobs build batch/online, deploy y smoke test en verde. |
-| 4 | `c06_actions_ci_pr.png` | PR #16 (o el PR de este informe) con los checks de CI y PR Title en verde. |
-| 5 | `c01_github_prs_release.png` | Lista de PRs cerrados (#8, #9, #14, #15, #16 mergeados por squash) y la release v1.0.1. |
-| 6 | `c07_scheduler_cron.png` | Consola EventBridge Scheduler: `utec-bank-attrition-prod-monthly-scoring`, `cron(0 6 1 * ? *)`, America/Lima, ENABLED. |
-| 7 | `c07_ecs_task_chronos.png` | ECS > cluster `utec-bank-attrition-prod-batch` > tareas detenidas: tarea `9f792f98...` con *Started by* `chronos-schedule/utec-bank-attrition` y exit code 0. |
-| 8 | `c07_cloudwatch_logs_batch.png` | CloudWatch Logs `/utec-bank-attrition/prod/batch`, stream `scoring/batch/9f792f98683243f99139c4ef5ba15f22`. |
-| 9 | `c07_s3_scores_monitoring.png` | S3 `scores/202408/` con "Show versions" activado (2 versiones) y `monitoring/202408/`. |
-| 10 | `c08_curl_predict.png` | Terminal: `curl` a `/predict` con `examples/request.json` (200, versión 1) y un request inválido (422). |
-| 11 | `c09_drift_report.png` | `monitoring/202408/drift_report_202408.html` abierto en el navegador. |
-| 12 | `c09_alarmas_sns.png` | CloudWatch > Alarms filtrado por `utec-bank-attrition` + el correo SNS de la alarma `api-latency-p95` (**tapar la dirección de correo**). |
-| 13 | `c00_budget.png` | AWS Budgets: presupuesto de USD 20. |
+| 1 | `c04_mlflow_runs.png` | MLflow: runs `train-202408`, `batch-score-202408` y `drift-202408`. |
+| 2 | `c05_mlflow_registry_champion.png` | `bank-attrition` v1 con aliases `@champion`/`@challenger` y tags de validación. |
+| 3 | `c06_actions_cd_verde.png` | `cd.yml`: build -> Deploy CloudFormation -> Smoke test online en verde. |
+| 4 | `c06_actions_ci_pr.png` | PR #16 con causa raíz, corrección y "7 checks passed". |
+| 5 | `c01_github_prs_release.png` | PRs #8, #9, #14, #15, #16 mergeados con checks en verde (no incluye la página de la release). |
+| 6 | `c07_scheduler_cron.png` | Schedule `utec-bank-attrition-prod-monthly-scoring`, `cron(0 6 1 * ? *)`, America/Lima, Enabled. |
+| 7 | `c07_ecs_task_chronos.png` | **No capturada**: ECS deja de listar tareas detenidas tras un tiempo. Se reemplaza por `artifacts/cloudtrail_runtask_scheduler.json`. |
+| 8 | `c07_cloudwatch_logs_batch.png` | Stream `scoring/batch/9f792f98...`: carga de `bank-attrition@champion` para 202408. |
+| 9 | `c07_s3_scores_monitoring.png` | `scores/202408/` con "Show versions": 2 versiones de CSV y Parquet. |
+| 10 | `c08_curl_predict.png` | `POST /predict` -> 200 (versión 1, champion) y request inválido -> 422. |
+| 11 | `c09_drift_report.png` | Reporte de drift 202408 (extracto): 150 estables. |
+| 12 | `c09_alarmas_sns.png` | Las 8 alarmas `utec-bank-attrition-prod-*` en OK. |
+| 13 | `c00_budget.png` | Budget USD 20 en "Exceeded": mide toda la cuenta compartida del curso, no solo el proyecto. |
 
 Opcional: video de respaldo de la demo (checklist en `docs/demo/GUION_DEMO.md` §6), enlazado en
 `docs/EVIDENCIAS.md`.

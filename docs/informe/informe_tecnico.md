@@ -4,6 +4,9 @@ subtitle: "Trabajo Integrador - Curso MLOps - UTEC Posgrado"
 author: "Grupo 2: Max Houston Ramírez Martel (Data Scientist y DevOps Engineer)"
 date: "Diciembre 2026"
 lang: es
+header-includes:
+  - \usepackage{float}
+  - \floatplacement{figure}{H}
 ---
 
 <!--
@@ -50,8 +53,10 @@ entrenamiento y se envía una alerta por correo si cambia de forma relevante: el
 **estable**. Las alertas ya se probaron en real (un correo por latencia alta llegó durante el
 despliegue).
 
-**Costo.** ~USD 1.2 por día con todo encendido; entre usos se apaga el servidor de experimentos
-y hay una alerta de presupuesto de USD 20.
+**Costo.** ~USD 1.2 por día con todo encendido; entre usos se apaga el servidor de experimentos.
+La alerta de presupuesto (USD 20) mide la cuenta AWS **compartida por todo el curso**, no solo
+este proyecto: marca USD 66 por recursos de otros equipos, mientras que el gasto propio es de
+pocos dólares. Que la alerta haya saltado confirma que el aviso funciona.
 
 **Siguientes pasos.** (1) Piloto de campaña con grupo de control para medir la efectividad real
 de las ofertas; (2) incorporar las fugas reales a los 6 meses para medir el desempeño en
@@ -179,7 +184,7 @@ de control aleatorio para medir el *uplift* real.
 | Experimentos y modelos | MLflow server en **EC2 t3.medium** + artefactos en S3, basic-auth | Servidor remoto compartido (R4) con Registry y aliases. t3.small se quedó sin memoria (OOM); se apaga entre usos. |
 | Batch | **ECS Fargate + EventBridge Scheduler** | Contenedor que corre ~1 min al mes: se paga solo ese tiempo. Ejecuta el mismo CLI que en local (scoring + drift + métricas). SageMaker Batch Transform se descartó: no ejecuta el paso de drift ni arma la tabla de negocio y exige empaquetar un SageMaker Model, sin beneficio para 14 000 filas. |
 | Online | **API Gateway HTTP API + Lambda (imagen de contenedor)**, alias `live` con **CodeDeploy Canary10Percent5Minutes** | Demanda baja e intermitente: pago por invocación frente a un SageMaker endpoint 24/7. *Trade-off* medido: ~0.5 s en caliente y **~19 s en cold start** (carga del modelo desde el Registry). |
-| Observabilidad | CloudWatch Logs/Metrics/Alarms + SNS (email) + AWS Budgets (USD 20) | Logs JSON consultables; alarmas de drift, fallas del batch, errores 5xx y latencia p95. |
+| Observabilidad | CloudWatch Logs/Metrics/Alarms + SNS (email) + AWS Budgets (USD 20, a nivel de cuenta compartida) | Logs JSON consultables; alarmas de drift, fallas del batch, errores 5xx y latencia p95. |
 | IaC | CloudFormation: **4 stacks** `utec-bank-attrition-base`, `-mlflow`, `-batch`, `-online` | Reproducible, validado con `cfn-lint` en CI; `make teardown` ordenado para ahorrar. |
 
 **Seguridad:** mínimo privilegio por prefijo S3; credenciales solo en GitHub Secrets y Secrets
@@ -284,7 +289,11 @@ existe; hay que subir los datos del mes o fijar `PERIOD` en el *input* del sched
 repos privados, así que la regla "solo por PR con CI verde" se cumple por disciplina y no está
 forzada por la plataforma; y al ser un único integrante activo no hay *approve* formal de un
 segundo revisor. (9) `train.yml` está implementado pero no tiene aún una ejecución en Actions; el
-champion v1 se registró ejecutando el mismo CLI contra el tracking server remoto.
+champion v1 se registró ejecutando el mismo CLI contra el tracking server remoto. (10) MLflow 3.x
+bloquea la UI desde un origen no reconocido (403 *Blocked cross-origin request*; runs en blanco
+vía IP pública): se corrigió con `MLFLOW_SERVER_CORS_ALLOWED_ORIGINS`/`MLFLOW_SERVER_ALLOWED_HOSTS`
+en un *drop-in* de systemd; falta llevarlo al UserData de CloudFormation. (11) Sin `git` en el
+contenedor, MLflow emite advertencias inofensivas de GitPython (mejora: `GIT_PYTHON_REFRESH=quiet`).
 
 **Lecciones aprendidas.** Validar los datos contra el diccionario antes de modelar (alias de
 `CODMES`); una única función de features para train/batch/online evita el *training-serving
@@ -292,13 +301,17 @@ skew* (verificado: misma probabilidad para el cliente 31419); los aliases del Re
 el ciclo del modelo del del código; el primer despliegue real saca errores que la validación
 local no ve (OIDC, palabra reservada, `set -e`): mejor desplegar temprano; dimensionar el tracking
 server (OOM en t3.small); el PSI debe complementarse con métricas de performance; las alertas se
-prueban disparándolas.
+prueban disparándolas (el Budget en estado *Exceeded* lo confirmó). En cuenta compartida, el Budget
+debe filtrarse por el tag de costos `Project` (hoy mide toda la cuenta del curso). AWS Budgets exige
+verificar el correo de destinatarios nuevos (desde 30/09/2026; verificado el 03/12/2026).
 
 **Trabajo futuro.** (1) *Next-best-offer*: pasar de reglas a un modelo de *uplift* que elija la
 oferta con mayor probabilidad de retener a cada cliente. (2) Reentrenamiento disparado por la
 alarma de drift (SNS -> `repository_dispatch` a `train.yml`). (3) Backtesting automático cuando
 lleguen las etiquetas. (4) Explicabilidad por cliente (SHAP) para el asesor. (5) Feature Store
-online y validación temporal con más periodos.
+online y validación temporal con más periodos. (6) Migrar el tracking a SageMaker managed MLflow
+(usado en clase): se eligió MLflow en EC2 por costo (~USD 1.2/día, se puede apagar) y control; el
+cambio solo requiere modificar `MLFLOW_TRACKING_URI`, no el código.
 
 ## Equipo, agente de IA y declaración de uso de IA
 
@@ -317,8 +330,7 @@ recolectar evidencias con comandos de solo lectura y redactar la documentación 
 Las decisiones de diseño, los resultados numéricos (obtenidos al ejecutar el pipeline) y el
 código fueron revisados y validados por el autor, que puede explicarlos y defenderlos.
 
-**Costos.** ~USD 1.2/día con MLflow encendido; la EC2 se detiene entre sesiones y tras la demo se
-ejecuta `make teardown`. Alerta de AWS Budgets en USD 20.
+**Costos.** ~USD 1.2/día; EC2 detenida entre sesiones; `make teardown` tras la demo (Budget: §1).
 
 \newpage
 
@@ -346,9 +358,17 @@ Evidencias textuales completas (comandos, ARNs, logs, salidas) en `docs/evidenci
 "scoring batch completado" period=202408 n_scored=14000
 ```
 
-**A3. Ejecución automática (ECS).** `startedBy = chronos-schedule/utec-bank-attrition`, task
-`9f792f98683243f99139c4ef5ba15f22`, `utec-bank-attrition-prod-batch-scoring:3`, inicio
-13:01:50Z, fin 13:02:32Z, `exitCode 0`.
+**A3. Ejecución automática (ECS + CloudTrail).** `startedBy = chronos-schedule/utec-bank-attrition`,
+task `9f792f98683243f99139c4ef5ba15f22`, `utec-bank-attrition-prod-batch-scoring:3`, inicio
+13:01:50Z, fin 13:02:32Z, `exitCode 0`. ECS deja de listar las tareas detenidas tras un tiempo, así
+que la prueba de quién la lanzó es el evento de CloudTrail
+(`docs/evidencias/artifacts/cloudtrail_runtask_scheduler.json`):
+
+```
+eventTime 2026-12-02T13:01:14Z  eventName RunTask  (ecs.amazonaws.com)
+role      utec-bank-attrition-batch-SchedulerRole-...
+startedBy chronos-schedule/utec-bank-attrition
+```
 
 **A4. Invocación online.**
 
@@ -358,30 +378,28 @@ POST https://zc3dk9q0s6.execute-api.us-east-1.amazonaws.com/predict  (examples/r
  "regla_oferta": "atencion_preferente", "version_modelo": "1", "model_alias": "champion", ...}
 ```
 
-**A5. Capturas.**
+**A5. Capturas** (cuenta, IP pública y correo de la cuenta tapados).
 
-![MLflow: experimento con runs de entrenamiento, batch-score-202408 y drift-202408](../evidencias/img/c04_mlflow_runs.png){width=80%}
+![MLflow (AWS): runs `train-202408`, `batch-score-202408` y `drift-202408` del experimento bank-attrition](../evidencias/img/c04_mlflow_runs.png){width=78%}
 
-![MLflow Model Registry: bank-attrition v1 con alias @champion](../evidencias/img/c05_mlflow_registry_champion.png){width=80%}
+![MLflow Model Registry: `bank-attrition` v1 con aliases `@champion`/`@challenger` y tags `test_auc` 0.8398, `test_ks` 0.5156, `data_version`, `git_commit`, `validation_status` passed](../evidencias/img/c05_mlflow_registry_champion.png){width=75%}
 
-![GitHub Actions: CD del release 1.0.1 en verde (build, deploy, smoke test)](../evidencias/img/c06_actions_cd_verde.png){width=80%}
+![GitHub: PRs #8, #9 (attrition-bot[bot]), #14, #15 y #16 mergeados, con títulos Conventional Commits y checks en verde](../evidencias/img/c01_github_prs_release.png){width=70%}
 
-![GitHub: PR con checks de CI en verde (p. ej. #16)](../evidencias/img/c06_actions_ci_pr.png){width=80%}
+![GitHub Actions (`cd.yml`): matriz de build -> Deploy CloudFormation -> Smoke test online, todo en verde](../evidencias/img/c06_actions_cd_verde.png){width=60%}
 
-![GitHub: PRs mergeados por squash (#8, #9, #14-#16) y release v1.0.1](../evidencias/img/c01_github_prs_release.png){width=80%}
+![PR #16: causa raíz y corrección del smoke test, con "7 checks passed"](../evidencias/img/c06_actions_ci_pr.png){height=9cm}
 
-![EventBridge Scheduler: cron(0 6 1 * ? *) America/Lima, ENABLED](../evidencias/img/c07_scheduler_cron.png){width=80%}
+![EventBridge Scheduler: schedule mensual Enabled, `cron(0 6 1 * ? *)`, America/Lima y próximas 10 ejecuciones](../evidencias/img/c07_scheduler_cron.png){width=70%}
 
-![ECS: tarea iniciada por chronos-schedule, exit code 0](../evidencias/img/c07_ecs_task_chronos.png){width=80%}
+![CloudWatch Logs, stream `scoring/batch/9f792f98...`: el batch carga `bank-attrition@champion` para 202408 y lee del Registry y S3 (las advertencias de GitPython son inofensivas)](../evidencias/img/c07_cloudwatch_logs_batch.png){width=75%}
 
-![CloudWatch Logs de la tarea batch programada](../evidencias/img/c07_cloudwatch_logs_batch.png){width=80%}
+![S3 `scores/202408/` con "Show versions": 2 versiones del CSV y del Parquet (corrida manual 07:51 y programada 08:02)](../evidencias/img/c07_s3_scores_monitoring.png){width=80%}
 
-![S3: scores/202408/ con versiones del objeto y monitoring/202408/](../evidencias/img/c07_s3_scores_monitoring.png){width=80%}
+![Terminal: `POST /predict` -> HTTP 200 en 0.44 s (probabilidad 0.547646, alto, versión "1", champion) y request inválido -> HTTP 422 "Entrada invalida"](../evidencias/img/c08_curl_predict.png){width=70%}
 
-![Terminal: curl a /predict (200) y request inválido (422)](../evidencias/img/c08_curl_predict.png){width=80%}
+![Reporte de drift 202408: estado global estable, PSI del score 0.0006, max PSI 0.0014, 150 estables / 0 alerta / 0 crítico (extracto)](../evidencias/img/c09_drift_report.png){width=65%}
 
-![Reporte de drift HTML 202408 (150 variables estables)](../evidencias/img/c09_drift_report.png){width=80%}
+![CloudWatch: las 8 alarmas `utec-bank-attrition-prod-*` en estado OK](../evidencias/img/c09_alarmas_sns.png){width=70%}
 
-![CloudWatch: alarmas del proyecto y correo SNS de la alarma de latencia p95](../evidencias/img/c09_alarmas_sns.png){width=80%}
-
-![AWS Budgets: presupuesto de USD 20](../evidencias/img/c00_budget.png){width=80%}
+![AWS Budgets: `utec-bank-attrition-prod-monthly` (USD 20) en "Exceeded (2)" con USD 66 usados. Mide toda la cuenta compartida del curso (recursos de otros equipos), no solo este proyecto, cuyo gasto es de pocos dólares; que la alerta salte prueba que el aviso funciona](../evidencias/img/c00_budget.png){width=80%}
