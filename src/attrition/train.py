@@ -29,6 +29,7 @@ from attrition.models import make_estimator
 from attrition.monitoring import build_reference, numeric_bin_edges, numeric_proportions
 from attrition.preprocessing import build_pipeline, build_preprocessor
 from attrition.tracking import base_tags, setup_mlflow
+from attrition.tuning import cv_auc_scores
 
 log = get_logger(__name__)
 
@@ -100,12 +101,18 @@ def fit_and_evaluate(
     categorical: list[str],
     params: dict[str, Any] | None = None,
 ) -> Candidate:
-    """Ajusta preprocesamiento + modelo SOLO con train y evalua en train/test."""
+    """Ajusta preprocesamiento + modelo SOLO con train y evalua en train/CV/test.
+
+    `cv_auc` (StratifiedKFold sobre train) es la metrica de seleccion; las metricas `test_*`
+    se reservan para el reporte final y la compuerta del registry.
+    """
     params = dict(spec.params if params is None else params)
     pipe = build_pipeline(
         build_preprocessor(numeric, categorical, cfg.preprocessing, scale=spec.scale),
         make_estimator(name, params, cfg.project.seed),
     )
+    # CV antes del fit final: cross_val_score clona el pipeline (no toca el test)
+    cv_scores = cv_auc_scores(cfg, pipe, X_train, y_train)
     pipe.fit(X_train, y_train)
     s_train = pipe.predict_proba(X_train)[:, 1]
     s_test = pipe.predict_proba(X_test)[:, 1]
@@ -113,23 +120,30 @@ def fit_and_evaluate(
     m_train = evaluate(y_train.to_numpy(), s_train, ev.threshold, ev.lift_percentiles)
     m_test = evaluate(y_test.to_numpy(), s_test, ev.threshold, ev.lift_percentiles)
     metrics = {**prefixed(m_train, "train"), **prefixed(m_test, "test")}
+    metrics["cv_auc"] = float(np.mean(cv_scores))
+    metrics["cv_auc_std"] = float(np.std(cv_scores))
+    # gap para seleccion (solo train) y gap train-test para la compuerta del registry
+    metrics["overfit_gap_cv_auc"] = metrics["train_auc"] - metrics["cv_auc"]
     metrics["overfit_gap_auc"] = metrics["train_auc"] - metrics["test_auc"]
     return Candidate(name, pipe, metrics, s_train, s_test, params)
 
 
 def select_best(candidates: list[Candidate], metric: str, max_gap: float) -> tuple[Candidate, str]:
-    """Criterio explicito: max `test_<metric>` entre los que cumplen gap de overfitting.
+    """Criterio explicito: max `cv_<metric>` (CV sobre train) entre los que cumplen
+    `overfit_gap_cv_auc` = train_auc - cv_auc <= max_gap.
 
-    Si ninguno cumple el gap, se elige el de mejor metrica y se reporta.
+    El test NO participa en la seleccion (evita sesgo de seleccion): solo se usa para reportar
+    y para la compuerta del registry. Si ninguno cumple el gap, se elige el de mejor metrica.
     """
     if not candidates:
         raise ValueError("No hay modelos candidatos")
-    key = f"test_{metric}"
-    eligible = [c for c in candidates if c.metrics["overfit_gap_auc"] <= max_gap]
+    key = f"cv_{metric}"
+    eligible = [c for c in candidates if c.metrics["overfit_gap_cv_auc"] <= max_gap]
     pool, note = (eligible, "cumple gap") if eligible else (candidates, "ninguno cumple gap")
     best = max(pool, key=lambda c: c.metrics[key])
     reason = (
-        f"max {key} con overfit_gap_auc <= {max_gap} ({note}): {best.name}={best.metrics[key]:.4f}"
+        f"max {key} con overfit_gap_cv_auc <= {max_gap} ({note}): "
+        f"{best.name}={best.metrics[key]:.4f}"
     )
     return best, reason
 
@@ -298,7 +312,8 @@ def run_training(cfg: Settings, tune: bool | None = None, register: bool = True)
                         **{
                             k: round(v, 4)
                             for k, v in cand.metrics.items()
-                            if k in ("train_auc", "test_auc", "test_ks", "test_lift_top10")
+                            if k
+                            in ("train_auc", "cv_auc", "test_auc", "test_ks", "test_lift_top10")
                         },
                     },
                 )
@@ -328,9 +343,9 @@ def run_training(cfg: Settings, tune: bool | None = None, register: bool = True)
                 cand.run_id = child.info.run_id
                 baseline = next((c for c in candidates if c.name == base_name), None)
                 if baseline is not None:
-                    delta = cand.metrics["test_auc"] - baseline.metrics["test_auc"]
-                    cand.metrics["tuning_improvement_test_auc"] = delta
-                    tuning_summary["test_auc_improvement"] = delta
+                    # mejora medida con CV sobre train (el test no guia decisiones)
+                    delta = cand.metrics["cv_auc"] - baseline.metrics["cv_auc"]
+                    cand.metrics["tuning_improvement_cv_auc"] = delta
                 _log_candidate(cand, X_train, y_train, X_test, y_test, cfg, tags, reference)
                 candidates.append(cand)
 

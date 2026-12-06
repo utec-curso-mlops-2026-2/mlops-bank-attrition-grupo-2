@@ -102,8 +102,10 @@ models:
              l2_regularization: 1.0}
 
 selection:
-  metric: auc               # metrica de test a maximizar
-  max_overfit_gap: 0.05     # train_auc - test_auc <= gap (si nadie cumple, se toma la mejor metrica)
+  # Se elige con CV estratificada SOLO sobre train (folds/semilla = tuning.cv_folds / project.seed).
+  # El test queda reservado para el reporte final y la compuerta del registry (sin sesgo de seleccion).
+  metric: auc               # se maximiza cv_<metric> (CV sobre train), no test_<metric>
+  max_overfit_gap: 0.05     # train_auc - cv_auc <= gap (si nadie cumple, se toma la mejor metrica)
 
 evaluation:
   threshold: 0.5            # umbral para precision/recall/f1/matriz de confusion
@@ -113,7 +115,7 @@ tuning:
   enabled: false            # bonus: Optuna (nested runs). Activar con --tune o aqui
   model: lightgbm
   n_trials: 15
-  cv_folds: 3
+  cv_folds: 3               # tambien lo usa la seleccion de modelo (cv_auc de cada candidato)
   timeout_seconds: 600
   # Espacio acotado a la region regularizada (arboles grandes sobreajustan: gap > 0.05)
   search_space:
@@ -138,7 +140,7 @@ registry:
   serving_alias: champion             # override: MODEL_ALIAS (alias que usan batch y API)
   auto_promote: true                  # en `train`: promover challenger -> champion si pasa la compuerta
   gate:
-    metric: test_auc
+    metric: test_auc                  # el test solo se usa aqui y en el reporte (no en seleccion)
     auc_min: 0.70
     ks_min: 0.30
     max_overfit_gap: 0.05

@@ -122,7 +122,9 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
   (los de fuera de ventana o futuros se descartan -> sin fuga de informacion).
 - Anomalia de datos: el train trae `CODMES=201208`, pero sus requerimientos son 202403-202407 y
   el diccionario indica que `_MENOS0` = 202408. Se corrige con `data.codmes_aliases: {201208: 202408}`.
-- Seleccion: max `test_auc` sujeto a `train_auc - test_auc <= selection.max_overfit_gap`.
+- Seleccion: max `cv_auc` (StratifiedKFold `tuning.cv_folds` solo sobre train, mismos folds que
+  Optuna) sujeto a `train_auc - cv_auc <= selection.max_overfit_gap`. El test no participa en
+  la seleccion: se usa solo para reportar y para la compuerta del registry (`gate.metric`).
 - Registro: nueva version -> `@challenger`; compuerta `auc_min`, `ks_min`, `max_overfit_gap`;
   promueve a `@champion` si pasa y supera al champion en `gate.metric` (+`min_improvement`).
 - Referencia de drift (`monitoring/drift_reference.json`: bins por cuantiles de train, categorias,
@@ -136,17 +138,21 @@ Datos: 56,000 clientes train (tasa de fuga 15.46%), split estratificado 80/20 (s
 44,800 train / 11,200 test; 150 features; data_version `202408-e2bd96e2ac84`.
 OOT 202408: 14,000 clientes (sin target). Numeros completos en `docs/results/metrics_summary.json`.
 
-| Modelo | AUC train | AUC test | Gap | Gini | KS | Lift@10 | Captura@10 | Lift@20 | Captura@20 | Prec@0.5 | Recall@0.5 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| logistic_regression | 0.8006 | 0.7965 | 0.0041 | 0.5931 | 0.4466 | 3.51 | 35.1% | 2.74 | 54.7% | 0.625 | 0.126 |
-| random_forest | 0.8505 | 0.8244 | 0.0261 | 0.6489 | 0.4985 | 3.68 | 36.8% | 2.86 | 57.2% | 0.796 | 0.113 |
-| lightgbm | 0.8639 | 0.8392 | 0.0247 | 0.6784 | 0.5151 | 3.95 | 39.5% | 2.98 | 59.6% | 0.675 | 0.299 |
-| hist_gradient_boosting | 0.8793 | 0.8398 | 0.0395 | 0.6796 | 0.5156 | 4.01 | 40.1% | 3.01 | 60.2% | 0.682 | 0.312 |
-| **lightgbm_optuna (seleccionado)** | 0.8857 | 0.8417 | 0.0440 | 0.6835 | 0.5158 | 4.05 | 40.5% | 3.02 | 60.4% | 0.688 | 0.314 |
+| Modelo | AUC train | AUC CV (train, 3-fold) | Gap train-CV | AUC test | Gap train-test | Gini | KS | Lift@10 | Captura@10 | Lift@20 | Captura@20 | Prec@0.5 | Recall@0.5 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| logistic_regression | 0.8006 | 0.7947 ± 0.0040 | 0.0059 | 0.7965 | 0.0041 | 0.5931 | 0.4466 | 3.51 | 35.1% | 2.74 | 54.7% | 0.625 | 0.126 |
+| random_forest | 0.8505 | 0.8221 ± 0.0063 | 0.0284 | 0.8244 | 0.0261 | 0.6489 | 0.4985 | 3.68 | 36.8% | 2.86 | 57.2% | 0.796 | 0.113 |
+| lightgbm | 0.8639 | 0.8343 ± 0.0043 | 0.0296 | 0.8392 | 0.0247 | 0.6784 | 0.5151 | 3.95 | 39.5% | 2.98 | 59.6% | 0.675 | 0.299 |
+| hist_gradient_boosting | 0.8793 | 0.8332 ± 0.0053 | 0.0461 | 0.8398 | 0.0395 | 0.6796 | 0.5156 | 4.01 | 40.1% | 3.01 | 60.2% | 0.682 | 0.312 |
+| **lightgbm_optuna (seleccionado)** | 0.8857 | **0.8369 ± 0.0038** | 0.0488 | 0.8417 | 0.0440 | 0.6835 | 0.5158 | 4.05 | 40.5% | 3.02 | 60.4% | 0.688 | 0.314 |
 
-- Criterio: max `test_auc` con `overfit_gap_auc <= 0.05` -> `lightgbm_optuna` (0.8417).
-- Optuna (15 trials, CV 3-fold solo en train): CV AUC 0.8343 -> 0.8369 (+0.0027);
-  test AUC vs LightGBM base +0.0026.
+- Criterio (corregido): max `cv_auc` con `overfit_gap_cv_auc = train_auc - cv_auc <= 0.05` ->
+  `lightgbm_optuna` (CV 0.8369). El test solo se reporta y alimenta la compuerta del registry.
+  Antes se elegia por `test_auc` y se reportaba ese mismo test (sesgo de seleccion, detectado en
+  revision de pares). En esta corrida el elegido no cambia y las metricas de test son identicas.
+- Optuna (15 trials, CV 3-fold solo en train): CV AUC 0.8343 -> 0.8369 (+0.0027). Nota: el
+  `cv_auc` de `lightgbm_optuna` usa los mismos folds que optimizo Optuna, por lo que es algo
+  optimista; las diferencias entre los 3 mejores (~0.003) estan dentro de la std entre folds.
 - Historia del registry local: v1 (HGB) champion -> v2 (HGB, mismo AUC; con la regla actual
   un empate ya no promueve) -> **v3 (lightgbm_optuna) `@champion` y `@challenger`** (0.8417 > 0.8398).
   Nota: en una primera corrida, LightGBM con hojas grandes tuvo AUC 0.843 pero gap 0.058 y fue

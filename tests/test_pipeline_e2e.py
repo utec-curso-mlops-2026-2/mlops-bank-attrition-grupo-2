@@ -47,6 +47,13 @@ def test_training_summary(trained):
     assert summary["tuning"]["n_trials"] == 2
     for m in summary["models"].values():
         assert {"test_auc", "test_ks", "test_lift_top10", "test_capture_top20"} <= set(m)
+        assert {"cv_auc", "cv_auc_std", "overfit_gap_cv_auc"} <= set(m)
+        assert m["overfit_gap_cv_auc"] == pytest.approx(m["train_auc"] - m["cv_auc"], abs=1e-5)
+    assert "tuning_improvement_cv_auc" in summary["models"]["lightgbm_optuna"]
+    # la seleccion se hace con CV sobre train: el elegido es el de mayor cv_auc
+    best_cv = max(summary["models"], key=lambda k: summary["models"][k]["cv_auc"])
+    assert summary["best_model"] == best_cv
+    assert summary["selection_reason"].startswith("max cv_auc")
 
 
 def test_registry_aliases_and_load(trained):
@@ -187,10 +194,44 @@ def test_publish_features_dry_run(trained, monkeypatch):
 def test_select_best_rules():
     from types import SimpleNamespace
 
-    a = SimpleNamespace(name="a", metrics={"test_auc": 0.9, "overfit_gap_auc": 0.2})
-    b = SimpleNamespace(name="b", metrics={"test_auc": 0.8, "overfit_gap_auc": 0.01})
+    a = SimpleNamespace(name="a", metrics={"cv_auc": 0.9, "overfit_gap_cv_auc": 0.2})
+    b = SimpleNamespace(name="b", metrics={"cv_auc": 0.8, "overfit_gap_cv_auc": 0.01})
     assert select_best([a, b], "auc", 0.05)[0].name == "b"
     best, reason = select_best([a], "auc", 0.05)
     assert best.name == "a" and "ninguno" in reason
     with pytest.raises(ValueError):
         select_best([], "auc", 0.05)
+
+
+def test_select_best_ignores_test_metrics():
+    """Sin sesgo de seleccion: el mejor en test pero peor en CV NO se elige."""
+    from types import SimpleNamespace
+
+    best_test = SimpleNamespace(
+        name="best_test",
+        metrics={
+            "cv_auc": 0.80,
+            "test_auc": 0.95,
+            "overfit_gap_cv_auc": 0.01,
+            "overfit_gap_auc": 0.0,
+        },
+    )
+    best_cv = SimpleNamespace(
+        name="best_cv",
+        metrics={
+            "cv_auc": 0.85,
+            "test_auc": 0.70,
+            "overfit_gap_cv_auc": 0.01,
+            "overfit_gap_auc": 0.30,
+        },
+    )
+    best, reason = select_best([best_test, best_cv], "auc", 0.05)
+    assert best.name == "best_cv" and "cv_auc" in reason and "test" not in reason
+    # el gap que filtra es train-CV, no train-test
+    no_test = [
+        SimpleNamespace(
+            name=c.name, metrics={k: v for k, v in c.metrics.items() if "test" not in k}
+        )
+        for c in (best_test, best_cv)
+    ]
+    assert select_best(no_test, "auc", 0.05)[0].name == "best_cv"

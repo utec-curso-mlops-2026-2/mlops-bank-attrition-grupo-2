@@ -100,9 +100,9 @@ sequenceDiagram
     TR->>S3: lee clientes + requerimientos (sha256 = data_version)
     TR->>TR: build_features -> split train/test -> Pipeline(imputación+encoding+modelo)
     loop LR, RF, LightGBM, HistGB (+ trials Optuna anidados)
-        TR->>MF: run hijo: params, métricas train/test, ROC, importancia, matriz de confusión, MLflow Model (signature + input_example + conda/requirements) y drift_reference.json
+        TR->>MF: run hijo: params, métricas train/CV/test, ROC, importancia, matriz de confusión, MLflow Model (signature + input_example + conda/requirements) y drift_reference.json
     end
-    TR->>TR: selección: max test_auc con overfit_gap <= 0.05
+    TR->>TR: selección: max cv_auc (CV 3-fold solo en train) con train_auc - cv_auc <= 0.05 (el test solo se reporta)
     TR->>MF: run padre: tabla comparativa, motivo de selección, stats del score OOT
     TR->>RG: nueva versión N + alias @challenger
     GA->>RG: job promote: attrition promote --version N
