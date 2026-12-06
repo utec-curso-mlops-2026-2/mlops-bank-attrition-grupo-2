@@ -44,8 +44,31 @@ def _client(cfg, model=None, loader=None):
 def test_health_does_not_load_model(cfg):
     client, _, svc = _client(cfg)
     r = client.get("/health")
-    assert r.status_code == 200 and r.json() == {"status": "ok", "model_loaded": False}
+    assert r.status_code == 200 and r.json() == {
+        "status": "ok",
+        "model_loaded": False,
+        "model_target": "models:/bank-attrition@champion",
+        "model_version": None,
+    }
     assert not svc.loaded
+
+
+def test_health_reports_pinned_version_after_load(cfg, request_body):
+    pinned = cfg.model_copy(
+        update={"registry": cfg.registry.model_copy(update={"serving_version": "3"})}
+    )
+    uri = "models:/bank-attrition/3"
+    meta = {**META, "model_alias": None, "model_version": "3", "model_uri": uri}
+    svc = ModelService(pinned, loader=lambda s: (FakeModel(), meta))
+    client = TestClient(create_app(settings=pinned, service=svc))
+    assert client.get("/health").json()["model_target"] == "models:/bank-attrition/3"
+    r = client.post("/predict", json=request_body)
+    assert r.status_code == 200, r.text
+    assert r.json()["version_modelo"] == "3" and r.json()["model_alias"] is None
+    health = client.get("/health").json()
+    assert health["model_loaded"] is True and health["model_version"] == "3"
+    info = client.get("/model-info").json()
+    assert info["model_uri"] == "models:/bank-attrition/3" and info["model_alias"] is None
 
 
 def test_model_info(cfg):

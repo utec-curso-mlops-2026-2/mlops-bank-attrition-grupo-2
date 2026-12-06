@@ -9,6 +9,7 @@
   { "ParameterKey": "ReservedConcurrency", "ParameterValue": "-1" },
   { "ParameterKey": "ProvisionedConcurrency", "ParameterValue": "0" },
   { "ParameterKey": "ModelName", "ParameterValue": "bank-attrition" },
+  { "ParameterKey": "ModelVersion", "ParameterValue": "1" },
   { "ParameterKey": "ModelAlias", "ParameterValue": "champion" },
   { "ParameterKey": "ThrottlingRateLimit", "ParameterValue": "10" },
   { "ParameterKey": "ThrottlingBurstLimit", "ParameterValue": "20" },

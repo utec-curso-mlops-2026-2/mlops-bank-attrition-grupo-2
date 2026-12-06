@@ -178,7 +178,8 @@ Flujo: rama corta (`feat/*`, `fix/*`, `bot/<personalidad>/*`) -> PR a `master` -
 | Ejecutar el batch fuera de calendario | output `RunTaskCommand` del stack batch (permite fijar `PERIOD`) |
 | Ver scores / drift | `s3://<bucket>/scores/<yyyymm>/`, `s3://<bucket>/monitoring/<yyyymm>/` |
 | Reentrenar | Actions > Train (manual) o cron mensual si `RETRAIN_ENABLED=true` |
-| Cambiar el modelo servido | `attrition promote` (alias `champion`); batch y API lo leen en runtime, sin redeploy. La Lambda cachea el modelo por contenedor: para forzar la recarga, redeploy o esperar al reciclaje de contenedores |
+| Cambiar el modelo servido (API online) | PR que edita `"version"` en `config/model.json` -> merge -> CD despliega `ModelVersion` -> versión nueva de la Lambda -> canary de CodeDeploy con rollback. Rollback manual = revertir el PR. Con `ModelVersion` vacío la API vuelve a cargar `@<ModelAlias>` en runtime (sin canary) |
+| Cambiar el modelo servido (batch) | `attrition promote` (alias `champion`); el batch lo lee en runtime en cada ejecución, sin redeploy |
 | Canary de la API | `ONLINE_DEPLOYMENT_PREFERENCE=CodeDeployDefault.LambdaCanary10Percent5Minutes`: 10 % del tráfico 5 min; si salta `online-lambda-errors` o `api-5xx`, CodeDeploy hace rollback automático |
 | Logs | CloudWatch: `/utec-bank-attrition/prod/batch`, `/aws/lambda/utec-bank-attrition-prod-online`, `/utec-bank-attrition/prod/api-access`, `/utec-bank-attrition/prod/mlflow` |
 | Acceso a la EC2 de MLflow | SSM Session Manager (sin SSH ni key pair): `aws ssm start-session --target <InstanceId>` |

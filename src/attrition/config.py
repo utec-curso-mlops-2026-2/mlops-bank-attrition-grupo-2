@@ -126,6 +126,9 @@ class RegistryConfig(_Base):
     challenger_alias: str = "challenger"
     champion_alias: str = "champion"
     serving_alias: str = "champion"
+    # Version fija del registry para la API online (env MODEL_VERSION, la inyecta el CD desde
+    # config/model.json). Vacio/None = se usa `serving_alias` (comportamiento anterior).
+    serving_version: str | None = None
     auto_promote: bool = True
     gate: GateConfig = Field(default_factory=GateConfig)
 
@@ -238,6 +241,7 @@ ENV_OVERRIDES: list[tuple[str, tuple[str, ...]]] = [
     ("SCORING_OUTPUT", ("scoring", "output")),
     ("MODEL_NAME", ("registry", "model_name")),
     ("MODEL_ALIAS", ("registry", "serving_alias")),
+    ("MODEL_VERSION", ("registry", "serving_version")),
     ("AWS_REGION", ("aws", "region")),
     ("CLOUDWATCH_METRICS_ENABLED", ("monitoring", "cloudwatch", "enabled")),
     ("CLOUDWATCH_NAMESPACE", ("monitoring", "cloudwatch", "namespace")),

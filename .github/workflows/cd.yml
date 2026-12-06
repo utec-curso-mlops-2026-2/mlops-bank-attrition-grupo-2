@@ -173,6 +173,14 @@ jobs:
       - name: Deploy online stack
         if: env.DEPLOY_ONLINE == 'true'
         run: |
+          # Fuente de verdad del modelo en produccion: config/model.json (se cambia por PR).
+          # Cambiar la version publica una Lambda Version nueva -> canary de CodeDeploy.
+          MODEL_NAME="$(jq -er '.name' config/model.json)"
+          MODEL_VERSION="$(jq -er '.version | tostring' config/model.json)"
+          if [[ ! "$MODEL_VERSION" =~ ^[0-9]+$ ]]; then
+            echo "::error::config/model.json: version invalida '${MODEL_VERSION}'"; exit 1
+          fi
+          echo "Modelo online: models:/${MODEL_NAME}/${MODEL_VERSION}"
           aws cloudformation deploy \
             --stack-name "$ONLINE_STACK" \
             --template-file infra/cloudformation/online.yaml \
@@ -183,6 +191,7 @@ jobs:
               ProjectName="$PROJECT_NAME" Env="$ENV_NAME" \
               BaseStackName="$BASE_STACK" MlflowStackName="$MLFLOW_STACK" \
               ImageTag="$IMAGE_TAG" ModelName="$MODEL_NAME" ModelAlias="$MODEL_ALIAS" \
+              ModelVersion="$MODEL_VERSION" \
               DeploymentPreference="$ONLINE_DEPLOYMENT_PREFERENCE" \
             --tags Project="$PROJECT_NAME" Env="$ENV_NAME" GitSha="$IMAGE_TAG"
 
@@ -215,6 +224,7 @@ jobs:
             echo "- Imagen: \`${IMAGE_TAG}\`"
             echo "- Batch stack: \`${BATCH_STACK}\` (desplegado: ${DEPLOY_BATCH})"
             echo "- Online stack: \`${ONLINE_STACK}\` (desplegado: ${DEPLOY_ONLINE}, estrategia ${ONLINE_DEPLOYMENT_PREFERENCE})"
+            echo "- Modelo online: \`$(jq -r '"models:/\(.name)/\(.version)"' config/model.json)\` (config/model.json)"
             echo "- API: ${API_URL:-n/a}"
           } >> "$GITHUB_STEP_SUMMARY"
 

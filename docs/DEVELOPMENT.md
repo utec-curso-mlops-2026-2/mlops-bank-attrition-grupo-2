@@ -73,6 +73,7 @@ Todas las salidas por stdout son JSON; los logs son JSON por linea (CloudWatch f
 | `SCORING_OUTPUT` | `scoring.output` (`local`/`s3`) | `local` |
 | `MODEL_NAME` | `registry.model_name` | `bank-attrition` |
 | `MODEL_ALIAS` | `registry.serving_alias` (batch + API) | `champion` |
+| `MODEL_VERSION` | `registry.serving_version` (solo API; vacío = usa `MODEL_ALIAS`) | vacío (en AWS: `config/model.json`) |
 | `AWS_REGION` | `aws.region` | `us-east-1` |
 | `CLOUDWATCH_METRICS_ENABLED` | `monitoring.cloudwatch.enabled` (`true`/`false`) | `false` |
 | `CLOUDWATCH_NAMESPACE` | `monitoring.cloudwatch.namespace` | `UTEC/BankAttrition` |
