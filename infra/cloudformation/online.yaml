@@ -3,7 +3,8 @@ Description: >-
   UTEC Bank Attrition - ONLINE stack. Lambda (container image, FastAPI + Mangum) behind an
   API Gateway HTTP API (GET /health, GET /model-info, POST /predict) with throttling and access
   logs. Lambda alias "live" with CodeDeploy traffic shifting (AllAtOnce / Canary / Linear) and
-  automatic rollback on alarms. CloudWatch alarms (5XX, p95 latency, Lambda errors) -> SNS.
+  automatic rollback on alarms. CloudWatch alarms (5XX, p95 latency, Lambda errors, model
+  high-risk rate per ModelVersion from EMF metrics) -> SNS.
   Requires BASE and MLFLOW stacks (or explicit MLflow parameters).
 
 Metadata:
@@ -19,7 +20,7 @@ Metadata:
       - Label: { default: "API" }
         Parameters: [ThrottlingRateLimit, ThrottlingBurstLimit, PredictAuthorization]
       - Label: { default: "Despliegue y alarmas" }
-        Parameters: [DeploymentPreference, LatencyP95ThresholdMs, LogRetentionDays]
+        Parameters: [DeploymentPreference, LatencyP95ThresholdMs, MaxHighRiskRate, MinPredictions, LogRetentionDays]
 
 Parameters:
   ProjectName:
@@ -113,10 +114,31 @@ Parameters:
   LatencyP95ThresholdMs:
     Type: Number
     Default: 3000
+  MaxHighRiskRate:
+    Type: Number
+    Default: 0.22
+    MinValue: 0.01
+    MaxValue: 0.95
+    Description: >-
+      Compuerta de calidad del canary: tasa maxima (0-1) de predicciones en segmento "alto" por
+      minuto para la ModelVersion desplegada. El CD la lee de config/model.json
+      (max_high_risk_rate = baseline del modelo vigente x 1.75).
+  MinPredictions:
+    Type: Number
+    Default: 30
+    MinValue: 1
+    Description: >-
+      Minimo de predicciones por minuto (SampleCount) de esa version para que la alarma de calidad
+      pueda dispararse; con menos trafico el minuto cuenta como OK (evita falsos positivos).
   LogRetentionDays:
     Type: Number
     Default: 14
     AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90]
+
+Mappings:
+  Metrics:
+    Online:
+      Namespace: UTEC/BankAttrition/Online
 
 Conditions:
   UseImportedUri: !Equals [!Ref MlflowTrackingUri, ""]
@@ -215,6 +237,10 @@ Resources:
                 - UseImportedSecret
                 - { "Fn::ImportValue": !Sub "${MlflowStackName}-AuthSecretArn" }
                 - !Ref MlflowAuthSecretArn
+          # Metricas EMF por prediccion (HighRisk, Probability; dimension ModelVersion) -> alarma
+          # ModelHighRiskAlarm. Ver src/attrition/serving/metrics.py.
+          PREDICTION_METRICS_ENABLED: "true"
+          PREDICTION_METRICS_NAMESPACE: !FindInMap [Metrics, Online, Namespace]
           # Solo /tmp es escribible en Lambda: MLflow descarga ahi el modelo.
           HOME: /tmp
           TMPDIR: /tmp
@@ -278,9 +304,16 @@ Resources:
         Events: [DEPLOYMENT_FAILURE, DEPLOYMENT_STOP_ON_ALARM]
       AlarmConfiguration:
         Enabled: true
-        Alarms:
-          - Name: !Ref LambdaErrorsAlarm
-          - Name: !Ref Api5xxAlarm
+        # Cualquiera de estas alarmas en ALARM durante el traffic shifting detiene el despliegue y
+        # CodeDeploy devuelve el 100% del alias "live" a la version anterior (rollback).
+        # ModelHighRiskAlarm (calidad del modelo) solo existe con ModelVersion fija.
+        Alarms: !If
+          - HasModelVersion
+          - - Name: !Ref LambdaErrorsAlarm
+            - Name: !Ref Api5xxAlarm
+            - Name: !Ref ModelHighRiskAlarm
+          - - Name: !Ref LambdaErrorsAlarm
+            - Name: !Ref Api5xxAlarm
 
   LiveAlias:
     Type: AWS::Lambda::Alias
@@ -433,6 +466,55 @@ Resources:
       AlarmActions:
         - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
 
+  # Compuerta de CALIDAD del modelo en el canary: un modelo que responde 200 pero con
+  # predicciones malas (p.ej. casi todo "alto") no lo detectan 5XX/Errors. La API emite por cada
+  # prediccion HighRisk (0/1) en EMF con dimension ModelVersion; el Average por minuto es la tasa de
+  # alto riesgo de ESA version (la nueva: la dimension la acota al trafico del canary). Solo cuenta
+  # si hubo >= MinPredictions predicciones en el minuto (si no -> 0, no rompe). 2 de 2 minutos sobre
+  # el umbral -> ALARM -> CodeDeploy detiene el canary y hace rollback.
+  ModelHighRiskAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasModelVersion
+    Properties:
+      AlarmName: !Sub "${ProjectName}-${Env}-online-model-high-risk"
+      AlarmDescription: !Sub >-
+        Tasa de predicciones de alto riesgo del modelo ${ModelName}/${ModelVersion} >
+        ${MaxHighRiskRate} (con >= ${MinPredictions} predicciones/min). Dispara rollback del canary.
+      Metrics:
+        - Id: rate
+          Label: HighRiskRate
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !FindInMap [Metrics, Online, Namespace]
+              MetricName: HighRisk
+              Dimensions:
+                - { Name: ModelVersion, Value: !Ref ModelVersion }
+            Period: 60
+            Stat: Average
+        - Id: n
+          Label: Predictions
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: !FindInMap [Metrics, Online, Namespace]
+              MetricName: HighRisk
+              Dimensions:
+                - { Name: ModelVersion, Value: !Ref ModelVersion }
+            Period: 60
+            Stat: SampleCount
+        - Id: gated
+          Label: HighRiskRateGated
+          ReturnData: true
+          Expression: !Sub "IF(n >= ${MinPredictions}, rate, 0)"
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 2
+      Threshold: !Ref MaxHighRiskRate
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions:
+        - { "Fn::ImportValue": !Sub "${BaseStackName}-AlertsTopicArn" }
+
   LambdaThrottlesAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -471,3 +553,7 @@ Outputs:
       - !Sub "models:/${ModelName}@${ModelAlias}"
   CodeDeployApplicationName:
     Value: !Ref CodeDeployApplication
+  ModelHighRiskAlarmName:
+    Condition: HasModelVersion
+    Description: Alarma de calidad del modelo que vigila el canary (rollback de CodeDeploy).
+    Value: !Ref ModelHighRiskAlarm

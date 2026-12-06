@@ -180,13 +180,24 @@ Flujo: rama corta (`feat/*`, `fix/*`, `bot/<personalidad>/*`) -> PR a `master` -
 | Reentrenar | Actions > Train (manual) o cron mensual si `RETRAIN_ENABLED=true` |
 | Cambiar el modelo servido (API online) | PR que edita `"version"` en `config/model.json` -> merge -> CD despliega `ModelVersion` -> versión nueva de la Lambda -> canary de CodeDeploy con rollback. Rollback manual = revertir el PR. Con `ModelVersion` vacío la API vuelve a cargar `@<ModelAlias>` en runtime (sin canary) |
 | Cambiar el modelo servido (batch) | `attrition promote` (alias `champion`); el batch lo lee en runtime en cada ejecución, sin redeploy |
-| Canary de la API | `ONLINE_DEPLOYMENT_PREFERENCE=CodeDeployDefault.LambdaCanary10Percent5Minutes`: 10 % del tráfico 5 min; si salta `online-lambda-errors` o `api-5xx`, CodeDeploy hace rollback automático |
+| Canary de la API | `ONLINE_DEPLOYMENT_PREFERENCE=CodeDeployDefault.LambdaCanary10Percent5Minutes`: 10 % del tráfico 5 min; si salta `online-lambda-errors`, `api-5xx` u `online-model-high-risk` (calidad del modelo), CodeDeploy hace rollback automático. Generar tráfico durante el canary: `make traffic` ([detalle](../mlops/canary_modelo.md)) |
+| Ajustar la compuerta de calidad | `max_high_risk_rate` / `min_predictions` en `config/model.json` (PR) -> parámetros `MaxHighRiskRate` / `MinPredictions` del stack online |
 | Logs | CloudWatch: `/utec-bank-attrition/prod/batch`, `/aws/lambda/utec-bank-attrition-prod-online`, `/utec-bank-attrition/prod/api-access`, `/utec-bank-attrition/prod/mlflow` |
 | Acceso a la EC2 de MLflow | SSM Session Manager (sin SSH ni key pair): `aws ssm start-session --target <InstanceId>` |
 
 Alarmas (todas van al topic SNS -> email): `psi-drift` (max_psi > 0.25, bonus B3), `batch-task-failures`,
 `scheduler-target-errors`, `api-5xx`, `api-latency-p95`, `online-lambda-errors`, `online-lambda-throttles`,
-`mlflow-status-check`, y el presupuesto mensual (80 % real, 100 % proyectado).
+`online-model-high-risk`, `mlflow-status-check`, y el presupuesto mensual (80 % real, 100 % proyectado).
+
+Alarmas del stack online (prefijo `utec-bank-attrition-prod-`):
+
+| Alarma | Métrica | Condición | Rollback del canary |
+|---|---|---|---|
+| `api-5xx` | `AWS/ApiGateway 5xx` (ApiId, Stage) | Sum >= 3 en 2 de 5 min | Sí |
+| `online-lambda-errors` | `AWS/Lambda Errors` (alias `live`) | Sum >= 1 en 1 de 2 min | Sí |
+| `online-model-high-risk` | `UTEC/BankAttrition/Online HighRisk` (EMF, dimensión `ModelVersion=<ModelVersion>`) | `IF(SampleCount >= MinPredictions, Average, 0) > MaxHighRiskRate` en 2 de 2 min (`notBreaching` sin datos). Solo existe si `ModelVersion` no está vacío | Sí |
+| `api-latency-p95` | `AWS/ApiGateway Latency` p95 | > `LatencyP95ThresholdMs` en 2 de 3 periodos de 5 min | No (solo SNS) |
+| `online-lambda-throttles` | `AWS/Lambda Throttles` | Sum >= 5 en 5 min | No (solo SNS) |
 
 ---
 

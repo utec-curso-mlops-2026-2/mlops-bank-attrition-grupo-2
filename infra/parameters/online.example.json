@@ -15,5 +15,7 @@
   { "ParameterKey": "ThrottlingBurstLimit", "ParameterValue": "20" },
   { "ParameterKey": "PredictAuthorization", "ParameterValue": "NONE" },
   { "ParameterKey": "DeploymentPreference", "ParameterValue": "CodeDeployDefault.LambdaCanary10Percent5Minutes" },
-  { "ParameterKey": "LatencyP95ThresholdMs", "ParameterValue": "3000" }
+  { "ParameterKey": "LatencyP95ThresholdMs", "ParameterValue": "3000" },
+  { "ParameterKey": "MaxHighRiskRate", "ParameterValue": "0.22" },
+  { "ParameterKey": "MinPredictions", "ParameterValue": "30" }
 ]

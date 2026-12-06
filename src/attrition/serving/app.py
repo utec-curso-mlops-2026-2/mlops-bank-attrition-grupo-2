@@ -18,6 +18,7 @@ from attrition.config import Settings, load_config
 from attrition.features import build_features
 from attrition.logging_utils import get_logger, setup_logging
 from attrition.offers import suggest_offer
+from attrition.serving.metrics import emit_prediction_metrics
 from attrition.serving.schemas import (
     HealthResponse,
     ModelInfoResponse,
@@ -182,6 +183,13 @@ def create_app(settings: Settings | None = None, service: ModelService | None = 
         segment = str(assign_segment([prob], cfg.scoring)[0])
         row = {**payload.cliente.model_dump(), **X.iloc[0].to_dict()}
         offer, rule = suggest_offer(row, segment, cfg.offers)
+        # Metrica de calidad para el canary (EMF a stdout; solo activa en Lambda por defecto).
+        emit_prediction_metrics(
+            [prob],
+            [segment],
+            meta.get("model_version"),
+            properties={"request_id": request.state.request_id},
+        )
         return PredictResponse(
             id_cliente=payload.cliente.ID_CORRELATIVO,
             probabilidad_fuga=round(prob, 6),

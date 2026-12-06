@@ -153,3 +153,7 @@ def test_config_model_json_is_valid():
 
     data = json.loads((ROOT / "config" / "model.json").read_text())
     assert data["name"] == "bank-attrition" and str(data["version"]).isdigit()
+    # Compuerta de calidad del canary (alarma ModelHighRiskAlarm del stack online)
+    rate = data["max_high_risk_rate"]
+    assert isinstance(rate, int | float) and 0 < rate <= 0.95
+    assert isinstance(data["min_predictions"], int) and data["min_predictions"] >= 1
