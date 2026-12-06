@@ -180,7 +180,17 @@ jobs:
           if [[ ! "$MODEL_VERSION" =~ ^[0-9]+$ ]]; then
             echo "::error::config/model.json: version invalida '${MODEL_VERSION}'"; exit 1
           fi
-          echo "Modelo online: models:/${MODEL_NAME}/${MODEL_VERSION}"
+          # Compuerta de calidad del canary (alarma ModelHighRiskAlarm): fraccion (0, 0.95] y entero >= 1.
+          MAX_HIGH_RISK_RATE="$(jq -er '.max_high_risk_rate // 0.22 | tostring' config/model.json)"
+          MIN_PREDICTIONS="$(jq -er '.min_predictions // 30 | tostring' config/model.json)"
+          if [[ ! "$MAX_HIGH_RISK_RATE" =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] \
+             || ! jq -en --argjson r "$MAX_HIGH_RISK_RATE" '$r > 0 and $r <= 0.95' >/dev/null; then
+            echo "::error::config/model.json: max_high_risk_rate invalido '${MAX_HIGH_RISK_RATE}' (fraccion en (0, 0.95])"; exit 1
+          fi
+          if [[ ! "$MIN_PREDICTIONS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::config/model.json: min_predictions invalido '${MIN_PREDICTIONS}' (entero >= 1)"; exit 1
+          fi
+          echo "Modelo online: models:/${MODEL_NAME}/${MODEL_VERSION} (max_high_risk_rate=${MAX_HIGH_RISK_RATE}, min_predictions=${MIN_PREDICTIONS})"
           aws cloudformation deploy \
             --stack-name "$ONLINE_STACK" \
             --template-file infra/cloudformation/online.yaml \
@@ -192,6 +202,7 @@ jobs:
               BaseStackName="$BASE_STACK" MlflowStackName="$MLFLOW_STACK" \
               ImageTag="$IMAGE_TAG" ModelName="$MODEL_NAME" ModelAlias="$MODEL_ALIAS" \
               ModelVersion="$MODEL_VERSION" \
+              MaxHighRiskRate="$MAX_HIGH_RISK_RATE" MinPredictions="$MIN_PREDICTIONS" \
               DeploymentPreference="$ONLINE_DEPLOYMENT_PREFERENCE" \
             --tags Project="$PROJECT_NAME" Env="$ENV_NAME" GitSha="$IMAGE_TAG"
 
@@ -225,6 +236,7 @@ jobs:
             echo "- Batch stack: \`${BATCH_STACK}\` (desplegado: ${DEPLOY_BATCH})"
             echo "- Online stack: \`${ONLINE_STACK}\` (desplegado: ${DEPLOY_ONLINE}, estrategia ${ONLINE_DEPLOYMENT_PREFERENCE})"
             echo "- Modelo online: \`$(jq -r '"models:/\(.name)/\(.version)"' config/model.json)\` (config/model.json)"
+            echo "- Compuerta de calidad del canary: \`$(jq -r '"max_high_risk_rate=\(.max_high_risk_rate // 0.22), min_predictions=\(.min_predictions // 30)"' config/model.json)\` (alarma ModelHighRiskAlarm)"
             echo "- API: ${API_URL:-n/a}"
           } >> "$GITHUB_STEP_SUMMARY"
 

@@ -77,6 +77,8 @@ Todas las salidas por stdout son JSON; los logs son JSON por linea (CloudWatch f
 | `AWS_REGION` | `aws.region` | `us-east-1` |
 | `CLOUDWATCH_METRICS_ENABLED` | `monitoring.cloudwatch.enabled` (`true`/`false`) | `false` |
 | `CLOUDWATCH_NAMESPACE` | `monitoring.cloudwatch.namespace` | `UTEC/BankAttrition` |
+| `PREDICTION_METRICS_ENABLED` | métricas EMF por `/predict` (`HighRisk`, `Probability`; `true`/`false`) | ON solo si existe `AWS_LAMBDA_FUNCTION_NAME` |
+| `PREDICTION_METRICS_NAMESPACE` | namespace de esas métricas | `UTEC/BankAttrition/Online` |
 | `FEATURE_STORE_ENABLED` / `FEATURE_GROUP_NAME` / `FEATURE_STORE_ROLE_ARN` | `feature_store.*` | `false` / `bank-attrition-features` / - |
 | `TRAIN_PERIOD` | `train --period` | `data.train_period` |
 | `GITHUB_SHA` / `GIT_COMMIT` | tag `git_commit` | `git rev-parse HEAD` o `unknown` |

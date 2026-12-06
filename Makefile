@@ -28,6 +28,9 @@ PARAMS_DIR    := infra/parameters
 IMAGE_TAG     ?= $(shell git rev-parse HEAD 2>/dev/null || echo local)
 # Version del modelo que sirve la API online (fuente de verdad: config/model.json)
 MODEL_VERSION ?= $(shell $(PYTHON) -c "import json; print(json.load(open('config/model.json'))['version'])" 2>/dev/null)
+# Compuerta de calidad del canary (alarma ModelHighRiskAlarm), tambien desde config/model.json
+MAX_HIGH_RISK_RATE ?= $(shell $(PYTHON) -c "import json; print(json.load(open('config/model.json')).get('max_high_risk_rate', 0.22))" 2>/dev/null)
+MIN_PREDICTIONS    ?= $(shell $(PYTHON) -c "import json; print(json.load(open('config/model.json')).get('min_predictions', 30))" 2>/dev/null)
 CFN_ROLE_ARN  ?=
 TMP_DIR       := $(patsubst %/,%,$(or $(TMPDIR),/tmp))
 
@@ -44,7 +47,7 @@ COMPOSE       ?= docker compose
 .PHONY: help setup lint format test train promote score drift simulate-drift publish-features serve upload-raw \
         docker-build docker-build-batch docker-build-online compose-up compose-down compose-logs \
         compose-batch cfn-lint shellcheck validate deploy-base deploy-mlflow deploy-batch \
-        deploy-online deploy-feature-store deploy-all ecr-push outputs smoke-test teardown \
+        deploy-online deploy-feature-store deploy-all ecr-push outputs smoke-test traffic teardown \
         teardown-all mlflow-stop mlflow-start clean
 
 help: ## Muestra esta ayuda
@@ -155,8 +158,11 @@ deploy-batch: ## Stack batch ECS + Scheduler (IMAGE_TAG debe existir en ECR)
 	@$(MAKE) --no-print-directory outputs STACK=$(BATCH_STACK)
 
 deploy-online: ## Stack online Lambda + HTTP API (IMAGE_TAG debe existir en ECR)
+	@$(PYTHON) -c "import sys; r=float('$(MAX_HIGH_RISK_RATE)'); n=int('$(MIN_PREDICTIONS)'); \
+	  sys.exit(0 if 0 < r <= 0.95 and n >= 1 else 'config/model.json: max_high_risk_rate (0-0.95] / min_predictions >= 1')"
+	@echo "Modelo online: $(MODEL_VERSION) | compuerta: max_high_risk_rate=$(MAX_HIGH_RISK_RATE) min_predictions=$(MIN_PREDICTIONS)"
 	$(PYTHON) scripts/cfn_params.py $(PARAMS_DIR)/online.json ImageTag=$(IMAGE_TAG) \
-	  ModelVersion=$(MODEL_VERSION) \
+	  ModelVersion=$(MODEL_VERSION) MaxHighRiskRate=$(MAX_HIGH_RISK_RATE) MinPredictions=$(MIN_PREDICTIONS) \
 	  BaseStackName=$(BASE_STACK) MlflowStackName=$(MLFLOW_STACK) > $(TMP_DIR)/cfn-online.json
 	$(AWS) cloudformation deploy --stack-name $(ONLINE_STACK) --template-file $(CFN_DIR)/online.yaml \
 	  --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset $(ROLE_FLAG) \
@@ -187,6 +193,15 @@ smoke-test: ## Smoke test de la API desplegada (API_URL=... o se lee del stack o
 	@url="$${API_URL:-$$($(AWS) cloudformation describe-stacks --stack-name $(ONLINE_STACK) \
 	  --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)}"; \
 	API_URL="$$url" ./scripts/smoke_test.sh examples/request.json
+
+TRAFFIC_N       ?= 1500
+TRAFFIC_MINUTES ?= 5
+traffic: ## Trafico a /predict durante el canary (TRAFFIC_N=1500 TRAFFIC_MINUTES=5 DRY_RUN=1; API_URL o stack)
+	@url="$${API_URL:-}"; \
+	if [[ -z "$$url" && -z "$(DRY_RUN)" ]]; then url="$$($(AWS) cloudformation describe-stacks --stack-name $(ONLINE_STACK) \
+	  --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)"; fi; \
+	$(PYTHON) scripts/traffic.py --api-url "$$url" --requests $(TRAFFIC_N) --minutes $(TRAFFIC_MINUTES) \
+	  --period $(or $(TRAFFIC_PERIOD),202408) $(if $(DRY_RUN),--dry-run,)
 
 ##@ Costos / limpieza
 mlflow-stop: ## Detiene la EC2 de MLflow (ahorro entre demos; la EIP asociada sigue cobrando IPv4)
