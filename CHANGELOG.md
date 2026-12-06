@@ -4,6 +4,18 @@ Todos los cambios relevantes del proyecto se documentan en este archivo.
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado
 [SemVer](https://semver.org/lang/es/).
 
+## [1.2.0](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.1.0...v1.2.0) (2026-12-06)
+
+
+### Agregado
+
+* **mlops:** alarma de calidad del modelo en el canary ([#23](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/23)) ([c4f78d9](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/c4f78d9e1901ca485de1d5d81863565944be7136))
+
+
+### Corregido
+
+* **ml:** selecciona el modelo con CV y deja el test solo para reporte y compuerta ([#25](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/25)) ([a93f14a](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/a93f14a47a7ee7ea179519e6607503963667ef2d))
+
 ## [1.1.0](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.0.3...v1.1.0) (2026-12-06)
 
 
