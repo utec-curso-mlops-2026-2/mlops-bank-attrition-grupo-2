@@ -1,8 +1,11 @@
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
 from mlflow.exceptions import MlflowException
 
+from attrition import registry
+from attrition.config import load_config
 from attrition.registry import beats_champion, promote, validate_gate, version_metrics
 
 GOOD = {"test_auc": 0.84, "test_ks": 0.5, "overfit_gap_auc": 0.03}
@@ -89,3 +92,64 @@ def test_version_metrics_fallback_to_run(cfg):
     )
     m = version_metrics(client, SimpleNamespace(run_id="r", tags={"test_auc": "bad"}))
     assert m["test_auc"] == 0.8 and m["test_ks"] == 0.4
+
+
+def _with_registry(cfg, **update):
+    return cfg.model_copy(update={"registry": cfg.registry.model_copy(update=update)})
+
+
+@pytest.fixture
+def mlflow_stub(monkeypatch):
+    import mlflow.sklearn
+
+    loaded = []
+    monkeypatch.setattr(mlflow.sklearn, "load_model", lambda uri: loaded.append(uri) or "MODEL")
+    client = fake_client({"1": mv(1), "2": mv(2)}, {"champion": "2"})
+    monkeypatch.setattr(registry, "get_client", lambda cfg: client)
+    return loaded
+
+
+def test_serving_model_uri_version_vs_alias(cfg):
+    assert registry.serving_model_uri(cfg) == "models:/bank-attrition@champion"
+    pinned = _with_registry(cfg, serving_version="1")
+    assert registry.serving_model_uri(pinned) == "models:/bank-attrition/1"
+
+
+def test_load_serving_model_pinned_version(cfg, mlflow_stub):
+    model, meta = registry.load_serving_model(_with_registry(cfg, serving_version="1"))
+    assert model == "MODEL" and mlflow_stub == ["models:/bank-attrition/1"]
+    assert meta["model_version"] == "1" and meta["model_alias"] is None
+    assert meta["model_uri"] == "models:/bank-attrition/1" and meta["run_id"] == "run1"
+
+
+def test_load_serving_model_falls_back_to_alias(cfg, mlflow_stub):
+    model, meta = registry.load_serving_model(_with_registry(cfg, serving_version=None))
+    assert mlflow_stub == ["models:/bank-attrition@champion"]
+    assert meta["model_version"] == "2" and meta["model_alias"] == "champion"
+
+
+def test_load_serving_model_missing_version(cfg, monkeypatch):
+    client = MagicMock()
+    client.get_model_version.side_effect = MlflowException("not found")
+    monkeypatch.setattr(registry, "get_client", lambda cfg: client)
+    with pytest.raises(LookupError, match="models:/bank-attrition/9"):
+        registry.load_serving_model(_with_registry(cfg, serving_version="9"))
+
+
+def test_model_version_env_override(monkeypatch):
+    from .conftest import ROOT
+
+    path = ROOT / "config" / "config.yaml"
+    monkeypatch.setenv("MODEL_VERSION", "")
+    assert load_config(path).registry.serving_version is None
+    monkeypatch.setenv("MODEL_VERSION", "4")
+    assert load_config(path).registry.serving_version == "4"
+
+
+def test_config_model_json_is_valid():
+    import json
+
+    from .conftest import ROOT
+
+    data = json.loads((ROOT / "config" / "model.json").read_text())
+    assert data["name"] == "bank-attrition" and str(data["version"]).isdigit()

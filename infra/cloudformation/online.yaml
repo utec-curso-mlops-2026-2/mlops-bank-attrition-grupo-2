@@ -15,7 +15,7 @@ Metadata:
         Parameters:
           [ImageTag, MemorySize, TimeoutSeconds, EphemeralStorageMB, ReservedConcurrency, ProvisionedConcurrency]
       - Label: { default: "Modelo" }
-        Parameters: [ModelName, ModelAlias, MlflowTrackingUri, MlflowAuthSecretArn]
+        Parameters: [ModelName, ModelVersion, ModelAlias, MlflowTrackingUri, MlflowAuthSecretArn]
       - Label: { default: "API" }
         Parameters: [ThrottlingRateLimit, ThrottlingBurstLimit, PredictAuthorization]
       - Label: { default: "Despliegue y alarmas" }
@@ -68,9 +68,17 @@ Parameters:
   ModelName:
     Type: String
     Default: bank-attrition
+  ModelVersion:
+    Type: String
+    Default: ""
+    AllowedPattern: "^[0-9]*$"
+    Description: >-
+      Version FIJA del registry que sirve la API (models:/<ModelName>/<ModelVersion>). El CD la lee
+      de config/model.json. Vacio = se usa ModelAlias (comportamiento anterior, sin canary del modelo).
   ModelAlias:
     Type: String
     Default: champion
+    Description: Alias del registry; solo se usa si ModelVersion esta vacio.
   MlflowTrackingUri:
     Type: String
     Default: ""
@@ -115,6 +123,7 @@ Conditions:
   UseImportedSecret: !Equals [!Ref MlflowAuthSecretArn, ""]
   HasReservedConcurrency: !Not [!Equals [!Ref ReservedConcurrency, -1]]
   HasProvisionedConcurrency: !Not [!Equals [!Ref ProvisionedConcurrency, 0]]
+  HasModelVersion: !Not [!Equals [!Ref ModelVersion, ""]]
 
 Resources:
   FunctionLogGroup:
@@ -186,6 +195,7 @@ Resources:
           ENV: !Ref Env
           MODEL_NAME: !Ref ModelName
           MODEL_ALIAS: !Ref ModelAlias
+          MODEL_VERSION: !Ref ModelVersion
           DATA_BUCKET: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketName" }
           MLFLOW_TRACKING_URI: !If
             - UseImportedUri
@@ -214,15 +224,19 @@ Resources:
         - { Key: Env, Value: !Ref Env }
         - { Key: ImageTag, Value: !Ref ImageTag }
 
-  # Cada cambio de ImageTag cambia la Description -> CloudFormation crea una version nueva
-  # (las versiones son inmutables). Retain evita borrar la version anterior durante el canary.
+  # AWS::Lambda::Version solo se reemplaza (= publica una version nueva) si cambia alguna de SUS
+  # propiedades; un cambio solo en las env vars de la Function NO basta. Por eso la Description
+  # incluye todo lo que define el comportamiento servido: imagen + modelo (version fija o alias).
+  # Cambiar ImageTag o ModelVersion -> Description nueva -> version nueva -> CodeDeploy hace el
+  # canary del alias "live" entre la version anterior y la nueva. Retain evita borrar la version
+  # anterior durante el canary (las versiones son inmutables).
   FunctionVersion:
     Type: AWS::Lambda::Version
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
       FunctionName: !Ref Function
-      Description: !Sub "image ${ImageTag}"
+      Description: !Sub "image ${ImageTag} model ${ModelName}/${ModelVersion} alias ${ModelAlias}"
 
   CodeDeployApplication:
     Type: AWS::CodeDeploy::Application
@@ -449,5 +463,11 @@ Outputs:
     Value: !Ref LiveAlias
   FunctionVersion:
     Value: !GetAtt FunctionVersion.Version
+  ServedModel:
+    Description: Modelo configurado (version fija si ModelVersion no esta vacio; si no, alias).
+    Value: !If
+      - HasModelVersion
+      - !Sub "models:/${ModelName}/${ModelVersion}"
+      - !Sub "models:/${ModelName}@${ModelAlias}"
   CodeDeployApplicationName:
     Value: !Ref CodeDeployApplication

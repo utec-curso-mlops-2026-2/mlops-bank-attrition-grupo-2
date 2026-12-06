@@ -104,18 +104,21 @@ class PredictResponse(BaseModel):
     oferta_retencion_sugerida: str
     regla_oferta: str | None = None
     version_modelo: str
-    model_alias: str
+    model_alias: str | None = None  # None si la API sirve una version fija (MODEL_VERSION)
     request_id: str
 
 
 class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
+    # Modelo configurado, p.ej. models:/bank-attrition/1 o models:/bank-attrition@champion
+    model_target: str | None = None
+    model_version: str | None = None  # version efectivamente cargada (None si aun no cargo)
 
 
 class ModelInfoResponse(BaseModel):
     model_name: str
-    model_alias: str
+    model_alias: str | None = None
     model_version: str
     run_id: str | None = None
     model_uri: str

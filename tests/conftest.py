@@ -114,6 +114,7 @@ def cfg(monkeypatch: pytest.MonkeyPatch) -> Settings:
         "DATA_SOURCE",
         "MODEL_NAME",
         "MODEL_ALIAS",
+        "MODEL_VERSION",
         "MLFLOW_EXPERIMENT_NAME",
         "SCORING_OUTPUT",
         "ATTRITION_CONFIG",

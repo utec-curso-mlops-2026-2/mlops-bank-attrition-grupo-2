@@ -26,6 +26,8 @@ FS_STACK      ?= $(PROJECT_NAME)-feature-store
 CFN_DIR       := infra/cloudformation
 PARAMS_DIR    := infra/parameters
 IMAGE_TAG     ?= $(shell git rev-parse HEAD 2>/dev/null || echo local)
+# Version del modelo que sirve la API online (fuente de verdad: config/model.json)
+MODEL_VERSION ?= $(shell $(PYTHON) -c "import json; print(json.load(open('config/model.json'))['version'])" 2>/dev/null)
 CFN_ROLE_ARN  ?=
 TMP_DIR       := $(patsubst %/,%,$(or $(TMPDIR),/tmp))
 
@@ -154,6 +156,7 @@ deploy-batch: ## Stack batch ECS + Scheduler (IMAGE_TAG debe existir en ECR)
 
 deploy-online: ## Stack online Lambda + HTTP API (IMAGE_TAG debe existir en ECR)
 	$(PYTHON) scripts/cfn_params.py $(PARAMS_DIR)/online.json ImageTag=$(IMAGE_TAG) \
+	  ModelVersion=$(MODEL_VERSION) \
 	  BaseStackName=$(BASE_STACK) MlflowStackName=$(MLFLOW_STACK) > $(TMP_DIR)/cfn-online.json
 	$(AWS) cloudformation deploy --stack-name $(ONLINE_STACK) --template-file $(CFN_DIR)/online.yaml \
 	  --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset $(ROLE_FLAG) \

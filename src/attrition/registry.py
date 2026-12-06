@@ -216,3 +216,53 @@ def load_model_by_alias(cfg: Settings, alias: str | None = None) -> tuple[Any, d
     }
     log.info("modelo cargado desde registry", extra=meta)
     return model, meta
+
+
+def get_version(client: Any, name: str, version: str) -> Any | None:
+    from mlflow.exceptions import MlflowException
+
+    try:
+        return client.get_model_version(name, version)
+    except MlflowException:
+        return None
+
+
+def serving_model_uri(cfg: Settings) -> str:
+    """URI que sirve la API: `models:/<name>/<version>` si hay version fija, si no por alias."""
+    reg = cfg.registry
+    if reg.serving_version:
+        return f"models:/{reg.model_name}/{reg.serving_version}"
+    return f"models:/{reg.model_name}@{reg.serving_alias}"
+
+
+def load_model_by_version(cfg: Settings, version: str) -> tuple[Any, dict[str, Any]]:
+    """Carga una version FIJA del registry: `models:/<name>/<version>` (inmutable)."""
+    import mlflow
+    import mlflow.sklearn
+
+    mlflow.set_tracking_uri(cfg.mlflow.tracking_uri)
+    mlflow.set_registry_uri(cfg.mlflow.tracking_uri)
+    name = cfg.registry.model_name
+    version = str(version)
+    mv = get_version(get_client(cfg), name, version)
+    if mv is None:
+        raise LookupError(f"No existe el modelo models:/{name}/{version} en el registry")
+    uri = f"models:/{name}/{version}"
+    model = mlflow.sklearn.load_model(uri)
+    meta = {
+        "model_name": name,
+        "model_alias": None,
+        "model_version": str(mv.version),
+        "run_id": mv.tags.get("source_run_id") or getattr(mv, "run_id", None),
+        "model_uri": uri,
+    }
+    log.info("modelo cargado desde registry", extra=meta)
+    return model, meta
+
+
+def load_serving_model(cfg: Settings) -> tuple[Any, dict[str, Any]]:
+    """Loader de la API online: version fija (`registry.serving_version` / MODEL_VERSION) si
+    esta definida; si no, alias (`registry.serving_alias` / MODEL_ALIAS), compatible hacia atras."""
+    if cfg.registry.serving_version:
+        return load_model_by_version(cfg, cfg.registry.serving_version)
+    return load_model_by_alias(cfg)

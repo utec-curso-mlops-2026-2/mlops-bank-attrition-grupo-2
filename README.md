@@ -102,6 +102,7 @@ variables de entorno sobreescriben lo necesario por entorno:
 | `MLFLOW_TRACKING_URI` (+ `MLFLOW_TRACKING_USERNAME/PASSWORD`) | `mlflow.tracking_uri` | `http://<eip>:5000` |
 | `DATA_SOURCE` / `SCORING_OUTPUT` / `DATA_BUCKET` | origen de datos / destino de salidas | `s3` / `s3` / `utec-bank-attrition-data-...` |
 | `MODEL_NAME` / `MODEL_ALIAS` | modelo y alias que cargan batch y API | `bank-attrition` / `champion` |
+| `MODEL_VERSION` | versión fija que carga la API (`models:/<name>/<version>`); vacío = usa `MODEL_ALIAS`. En AWS la inyecta el CD desde `config/model.json` | `1` |
 | `CLOUDWATCH_METRICS_ENABLED` / `CLOUDWATCH_NAMESPACE` | publicación de métricas de drift | `true` / `UTEC/BankAttrition` |
 | `FEATURE_STORE_ENABLED` / `FEATURE_GROUP_NAME` / `FEATURE_STORE_ROLE_ARN` | SageMaker Feature Store | `true` / ... |
 | `AWS_REGION`, `LOG_LEVEL`, `TRAIN_PERIOD` | región, logs, periodo de train | `us-east-1`, `INFO`, `202408` |
@@ -143,6 +144,21 @@ make compose-batch PERIOD=202408                   # contenedor batch (ver docs/
 | Release | Merge a `master` -> `release-please.yml` (PR `chore: release x.y.z`) | Tag SemVer `vX.Y.Z`, GitHub Release, `CHANGELOG.md` |
 | Batch | Automático: EventBridge Scheduler día 1 06:00 (America/Lima). Manual: comando `RunTaskCommand` (output del stack batch) | `s3://<bucket>/scores/<yyyymm>/`, `monitoring/<yyyymm>/`, logs en CloudWatch |
 | Online | API Gateway -> Lambda (URL = output `ApiUrl`) | `/health`, `/model-info`, `/predict` |
+| Promover modelo a la API | PR que edita `config/model.json` (`"version"`) -> merge -> CD | Nueva versión de la Lambda + canary 10 % / 5 min con rollback automático |
+
+**Cómo promover un modelo a la API online.** La versión servida en producción se fija en
+[`config/model.json`](config/model.json) (fuente única de verdad), no en el alias del registry:
+
+1. Entrenar/promover en MLflow como siempre (`attrition train` / `attrition promote`) y anotar la
+   versión nueva (p. ej. `2`).
+2. Abrir un PR que cambie `"version": "1"` por `"version": "2"` en `config/model.json`; CI valida y
+   el equipo revisa.
+3. Al mergear, `cd.yml` despliega el stack online con `ModelVersion=2`: se publica una versión nueva
+   de la Lambda y CodeDeploy hace el canary (10 % por 5 min) con rollback automático por alarmas.
+   `/health` (`model_target`, `model_version`) y `/predict` (`version_modelo`) muestran qué versión
+   respondió. Rollback = revertir el PR.
+
+El batch sigue usando el alias (`MODEL_ALIAS`, `@champion`).
 | Apagar | `make teardown` (conserva base y datos) | Sin costo de cómputo |
 
 ## 5. Cómo invocar el endpoint

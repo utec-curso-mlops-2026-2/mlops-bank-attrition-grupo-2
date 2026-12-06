@@ -29,7 +29,8 @@ log = get_logger("attrition.api")
 
 
 class ModelService:
-    """Carga perezosa y cacheada del modelo desde el registry (`models:/<name>@<alias>`)."""
+    """Carga perezosa y cacheada del modelo desde el registry: `models:/<name>/<version>` si
+    MODEL_VERSION esta definida (despliegue via Git + canary), si no `models:/<name>@<alias>`."""
 
     def __init__(
         self,
@@ -46,15 +47,19 @@ class ModelService:
     def loaded(self) -> bool:
         return self._model is not None
 
+    @property
+    def meta(self) -> dict[str, Any]:
+        return dict(self._meta or {})
+
     def get(self) -> tuple[Any, dict[str, Any]]:
         if self._model is None:
             with self._lock:
                 if self._model is None:
                     loader = self._loader
                     if loader is None:
-                        from attrition.registry import load_model_by_alias
+                        from attrition.registry import load_serving_model
 
-                        loader = load_model_by_alias
+                        loader = load_serving_model
                     self._model, self._meta = loader(self.settings)
         return self._model, dict(self._meta or {})
 
@@ -137,8 +142,18 @@ def create_app(settings: Settings | None = None, service: ModelService | None = 
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
+        # No fuerza la carga del modelo (barato en cold start). `model_target` es lo que esta
+        # configurado (permite ver el reparto del canary); `model_version` solo si ya cargo.
+        from attrition.registry import serving_model_uri
+
         svc = state["service"]
-        return HealthResponse(status="ok", model_loaded=bool(svc and svc.loaded))
+        loaded = bool(svc and svc.loaded)
+        return HealthResponse(
+            status="ok",
+            model_loaded=loaded,
+            model_target=serving_model_uri(get_settings()),
+            model_version=str(svc.meta.get("model_version")) if loaded else None,
+        )
 
     @app.get("/model-info", response_model=ModelInfoResponse)
     def model_info() -> ModelInfoResponse:
@@ -174,7 +189,7 @@ def create_app(settings: Settings | None = None, service: ModelService | None = 
             oferta_retencion_sugerida=offer,
             regla_oferta=rule,
             version_modelo=str(meta.get("model_version")),
-            model_alias=str(meta.get("model_alias")),
+            model_alias=meta.get("model_alias"),
             request_id=request.state.request_id,
         )
 
