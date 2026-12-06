@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "attrition"
-version = "1.0.2"
+version = "1.0.3"
 description = "UTEC Bank - prediccion de fuga de clientes (ATTRITION) con MLOps end-to-end"
 readme = "docs/DEVELOPMENT.md"
 requires-python = ">=3.11"
