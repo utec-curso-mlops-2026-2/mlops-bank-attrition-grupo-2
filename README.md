@@ -37,7 +37,9 @@ base histórica fugó en los 6 meses siguientes). El negocio consume el modelo d
 - **Atención en canales (online):** el sistema del asesor consulta en tiempo real la probabilidad
   de fuga de un cliente para decidir si ofrecerle una propuesta de retención.
 
-**Resultados (test, modelo `lightgbm_optuna`, `bank-attrition@champion`):**
+**Resultados del último entrenamiento (test 20 % reservado, modelo `lightgbm_optuna` elegido por
+AUC de validación cruzada sobre train = 0.837; el test no interviene en la selección). En AWS
+sirve `bank-attrition` v1 `@champion` = HistGradientBoosting (AUC test 0.840, KS 0.516):**
 
 | AUC | Gini | KS | Lift top 10 % | Captura top 10 % | Captura top 20 % |
 |---|---|---|---|---|---|
@@ -245,7 +247,7 @@ número de features del modelo cargado.
 |---|---|---|
 | **R1** Git / GitHub | Repo desde plantilla, modelo de ramas (se pidió gitflow; se usa **trunk-based**, ver §8), PRs revisados, protección de ramas, `.gitignore` | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md), `release-please.yml`, `pr-title.yml`, `.github/CODEOWNERS`, `.github/pull_request_template.md`, [`.gitignore`](.gitignore) (datos, modelos, venv, credenciales, `infra/parameters/*.json`) |
 | **R2** Pipeline de entrenamiento | Scripts modulares en `src/`, >= 3 modelos, selección explícita, scoring OOT, métricas de negocio, parámetros en config | `src/attrition/{data,features,preprocessing,models,train,metrics}.py`, `attrition train`, `config/config.yaml` (secciones `models`, `selection`, `evaluation`) |
-| R2-bonus Optuna | Runs anidados con mejora medida | `src/attrition/tuning.py`, `attrition train --tune` (CV AUC 0.8343 -> 0.8369; test +0.0026) |
+| R2-bonus Optuna | Runs anidados con mejora medida | `src/attrition/tuning.py`, `attrition train --tune` (CV AUC 0.8343 -> 0.8369; selección del modelo también por CV sobre train) |
 | **R3** Datos / Feature Store | S3 `raw/<yyyymm>/`, versión de datos en cada run, Feature Store opcional | `attrition upload-raw`, `src/attrition/data.py` (SHA-256 + `data_version` en MLflow), `src/attrition/feature_store.py`, `attrition publish-features`, `infra/cloudformation/sagemaker-feature-store.yaml` |
 | **R4** MLflow tracking | Servidor remoto, experimentos/runs, params, métricas train/test/OOT, artefactos, tags, autolog | `infra/cloudformation/mlflow.yaml`, `src/attrition/tracking.py`, `src/attrition/train.py` (ROC, KS, gain/lift, matriz de confusión, importancia, tags `git_commit`/`data_version`/autor) |
 | **R5** Modelos / Registry | Entorno + signature + input example, aliases champion/challenger, criterio de validación, carga por alias | `src/attrition/train.py` (`log_model`), `src/attrition/registry.py` (compuerta, `promote`, `load_model_by_alias`), `attrition promote` |

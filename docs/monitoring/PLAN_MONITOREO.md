@@ -1,6 +1,7 @@
 # Plan de monitoreo - data drift, model drift y concept drift
 
-Modelo: `bank-attrition` (LightGBM + Optuna, `@champion`). Horizonte del target: fuga en los
+Modelo: `bank-attrition@champion` (en AWS: v1 HistGradientBoosting; el último entrenamiento
+local, seleccionado por CV sobre train, es LightGBM + Optuna). Horizonte del target: fuga en los
 **6 meses siguientes** al mes de referencia, por lo que la etiqueta real de un periodo `P` recién
 se conoce en `P + 6`. El monitoreo se divide en dos capas:
 
@@ -92,9 +93,9 @@ empiezan a fugar clientes que el modelo considera de bajo riesgo). P(X) no cambi
 
 | Métrica | Referencia | Umbral de alerta | Frecuencia | Config |
 |---|---|---|---|---|
-| AUC real | test AUC del modelo (0.842) | caída > 0.05 o AUC < 0.70 | mensual (P+6) | `monitoring.performance.max_auc_drop`, `registry.gate.auc_min` |
+| AUC real | test AUC del modelo servido (v1: 0.840; último entrenamiento: 0.842) | caída > 0.05 o AUC < 0.70 | mensual (P+6) | `monitoring.performance.max_auc_drop`, `registry.gate.auc_min` |
 | KS real | test KS (0.516) | caída > 0.08 | mensual | `max_ks_drop` |
-| Captura top 20 % | 60.4 % | < 50 % | mensual | `min_capture_top20` |
+| Captura top 20 % | 60.2 % (v1) / 60.4 % | < 50 % | mensual | `min_capture_top20` |
 | Calibración (tasa real / score medio) | ~1.0 | fuera de [0.8, 1.25] dos meses seguidos | mensual | - |
 | PSI score | 0 | > 0.10 alerta, > 0.25 crítico | mensual (batch) | `psi_thresholds` |
 | PSI variables top 15 por importancia | 0 | > 0.25 en alguna | mensual (batch) | `psi_thresholds` |
@@ -128,7 +129,7 @@ El nuevo modelo entra como `@challenger` y **solo** pasa a `@champion` si supera
 | 0.50 | 27.8 % | 0.592 (-0.285) | 0.234 (-0.348) | 36.8 % | sí | caída AUC, KS, captura < 50 %, AUC < 0.70 |
 
 \* La base se mide sobre toda la data de entrenamiento (80 % vista por el modelo), por eso es
-mayor que el AUC de test (0.842); la comparación base vs. simulado es sobre las mismas filas.
+mayor que el AUC de test del modelo simulado (LightGBM + Optuna local, 0.842); la comparación base vs. simulado es sobre las mismas filas.
 En todos los casos el PSI de X es 0: **sin el backtesting con etiquetas este deterioro pasaría
 inadvertido**.
 

@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedKFold, cross_val_score
+from sklearn.pipeline import Pipeline
 
 from attrition.config import Settings
 from attrition.logging_utils import get_logger
@@ -36,6 +37,15 @@ def suggest_params(trial: Any, space: dict[str, dict[str, Any]]) -> dict[str, An
     return params
 
 
+def cv_auc_scores(cfg: Settings, pipe: Pipeline, X: pd.DataFrame, y: pd.Series) -> np.ndarray:
+    """AUC por fold con StratifiedKFold SOLO sobre train (mismos folds/semilla que Optuna).
+
+    Lo usan el tuning y la seleccion del mejor modelo: el test nunca participa en decisiones.
+    """
+    cv = StratifiedKFold(cfg.tuning.cv_folds, shuffle=True, random_state=cfg.project.seed)
+    return cross_val_score(pipe, X, y, cv=cv, scoring="roc_auc")
+
+
 def cv_auc(
     cfg: Settings,
     model_name: str,
@@ -50,8 +60,7 @@ def cv_auc(
         build_preprocessor(numeric, categorical, cfg.preprocessing, scale=spec.scale),
         make_estimator(model_name, params, cfg.project.seed),
     )
-    cv = StratifiedKFold(cfg.tuning.cv_folds, shuffle=True, random_state=cfg.project.seed)
-    return float(np.mean(cross_val_score(pipe, X, y, cv=cv, scoring="roc_auc")))
+    return float(np.mean(cv_auc_scores(cfg, pipe, X, y)))
 
 
 def run_optuna(
