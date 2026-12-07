@@ -13,7 +13,7 @@ typer==0.29.3
 boto3==1.44.13
 matplotlib==3.11.2
 # serving
-fastapi==0.165.0
+fastapi==0.165.1
 uvicorn==0.55.0
 mangum==0.22.0
 # tuning (bonus)
