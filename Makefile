@@ -48,6 +48,7 @@ COMPOSE       ?= docker compose
         docker-build docker-build-batch docker-build-online compose-up compose-down compose-logs \
         compose-batch cfn-lint shellcheck validate deploy-base deploy-mlflow deploy-batch \
         deploy-online deploy-feature-store deploy-all ecr-push outputs smoke-test traffic teardown \
+        traffic-live demo-model canary-demo canary-watch canary-restore \
         teardown-all mlflow-stop mlflow-start clean
 
 help: ## Muestra esta ayuda
@@ -202,6 +203,31 @@ traffic: ## Trafico a /predict durante el canary (TRAFFIC_N=1500 TRAFFIC_MINUTES
 	  --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)"; fi; \
 	$(PYTHON) scripts/traffic.py --api-url "$$url" --requests $(TRAFFIC_N) --minutes $(TRAFFIC_MINUTES) \
 	  --period $(or $(TRAFFIC_PERIOD),202408) $(if $(DRY_RUN),--dry-run,)
+
+##@ Demo en vivo del canary (docs/demo/DEMO_CANARY.md)
+TRAFFIC_RATE  ?= 8
+traffic-live: ## T1: una linea por request con el modelo que responde (TRAFFIC_RATE=8, N=<tope>; Ctrl-C)
+	@url="$${API_URL:-$$($(AWS) cloudformation describe-stacks --stack-name $(ONLINE_STACK) \
+	  --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" --output text)}"; \
+	$(PYTHON) scripts/traffic.py --live --api-url "$$url" --rate $(TRAFFIC_RATE) \
+	  --period $(or $(TRAFFIC_PERIOD),202408) $(if $(N),--requests $(N),)
+
+demo-model: ## Registra version demo en MLflow (KIND=buena|mala; no mueve aliases; DRY_RUN=1 valida)
+	@if [[ "$(KIND)" != "buena" && "$(KIND)" != "mala" ]]; then echo "Uso: make demo-model KIND=buena|mala"; exit 2; fi
+	AWS_REGION=$(AWS_REGION) MLFLOW_STACK=$(MLFLOW_STACK) $(PY) scripts/register_demo_model.py --kind $(KIND) $(if $(DRY_RUN),--dry-run,)
+
+canary-demo: ## T3: canary 10 % / 10 min del modelo VERSION=N sin PR (update-stack del stack online)
+	@if [[ -z "$(VERSION)" ]]; then echo "Uso: make canary-demo VERSION=N"; exit 2; fi
+	AWS_REGION=$(AWS_REGION) $(PY) scripts/canary_demo.py --version $(VERSION) --stack $(ONLINE_STACK) \
+	  --project $(PROJECT_NAME) --env $(ENV_NAME)
+
+canary-watch: ## T2: estado del canary, reparto del alias live y alarmas cada 5 s (solo lectura)
+	AWS_REGION=$(AWS_REGION) $(PY) scripts/canary_watch.py --stack $(ONLINE_STACK) \
+	  --project $(PROJECT_NAME) --env $(ENV_NAME) $(if $(CURRENT),--current,)
+
+canary-restore: ## Vuelve el stack online al modelo de config/model.json (AllAtOnce)
+	AWS_REGION=$(AWS_REGION) $(PY) scripts/canary_demo.py --version $(MODEL_VERSION) --stack $(ONLINE_STACK) \
+	  --project $(PROJECT_NAME) --env $(ENV_NAME) --preference CodeDeployDefault.LambdaAllAtOnce --no-prewarm
 
 ##@ Costos / limpieza
 mlflow-stop: ## Detiene la EC2 de MLflow (ahorro entre demos; la EIP asociada sigue cobrando IPv4)

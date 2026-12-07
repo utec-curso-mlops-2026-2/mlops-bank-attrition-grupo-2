@@ -35,6 +35,10 @@ participaron, ver comunicación con docentes) y responde sobre cualquier compone
 Al terminar: si el CI del PR quedó en verde, hacer **Squash and merge** en vivo y mostrar cómo
 release-please actualiza el PR `chore: release x.y.z` (opcional, solo si sobra tiempo).
 
+**Demo en vivo del canary del modelo** (3 terminales: tráfico, monitor, lanzador; escenario
+bueno -> promoted y malo -> rollback automático por la alarma de calidad, ~10-12 min cada uno):
+ver [`DEMO_CANARY.md`](DEMO_CANARY.md). Si se incluye, va después de la invocación online (min 17-19).
+
 ## 2. Comandos listos para copiar
 
 ```bash
