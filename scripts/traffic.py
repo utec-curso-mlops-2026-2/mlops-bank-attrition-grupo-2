@@ -9,9 +9,17 @@ Payloads realistas: clientes del OOT local (data/raw/<PERIOD>/oot_clientes_sampl
 oot_requerimientos_sample.csv), muestreados con reemplazo. Si no estan, usa examples/request.json
 (todas las predicciones seran iguales: sirve para ver el reparto, no la tasa de alto riesgo).
 
+Modo LIVE (--live, terminal 1 de la demo en vivo): una linea por request con el modelo que
+respondio,
+    0388 · 200 · modelo v1 · alto  · 131 ms · 2b1f...
+a --rate req/s (default 8) hasta Ctrl-C o --requests N, con un resumen por minuto y uno final.
+A 8 req/s llegan ~48 predicciones/min al 10 % del canary (la alarma de calidad exige >= 30/min;
+a 5 req/s serian ~30/min, justo en el limite). El stage de API Gateway limita a 10 req/s.
+
 Uso:
     API_URL=https://xxxx.execute-api.us-east-1.amazonaws.com python3 scripts/traffic.py \
         --requests 1500 --minutes 5
+    python3 scripts/traffic.py --live --rate 8    # hasta Ctrl-C
     python3 scripts/traffic.py --dry-run          # solo muestra el plan y un payload, no envia
 
 Solo stdlib (sin dependencias). No firma SigV4: requiere PredictAuthorization=NONE.
@@ -87,6 +95,7 @@ def load_payloads(period: str, data_root: Path) -> tuple[list[dict[str, Any]], s
 
 
 def post(url: str, body: dict[str, Any], timeout: float) -> tuple[int, dict[str, Any]]:
+    """POST JSON; devuelve (status, body). status 0 = error de red / timeout."""
     data = json.dumps(body).encode()
     req = urllib.request.Request(
         url, data=data, method="POST", headers={"Content-Type": "application/json"}
@@ -107,6 +116,7 @@ class Stats:
         self.versions: Counter[str] = Counter()
         self.high: Counter[str] = Counter()
         self.minute: dict[int, Counter[str]] = defaultdict(Counter)
+        self.minute_high: dict[int, Counter[str]] = defaultdict(Counter)
 
     def add(self, minute: int, status: int, body: dict[str, Any]) -> None:
         with self.lock:
@@ -117,6 +127,107 @@ class Stats:
                 self.minute[minute][version] += 1
                 if body.get("segmento_riesgo") == HIGH_RISK:
                     self.high[version] += 1
+                    self.minute_high[minute][version] += 1
+
+
+def format_live_line(seq: int, status: int, body: dict[str, Any], latency_ms: float) -> str:
+    """`0388 · 200 · modelo v1 · alto  · 131 ms · <request_id>` (una linea por request)."""
+    if status == 200:
+        model = f"modelo v{body.get('version_modelo', '?')}"
+        segment = str(body.get("segmento_riesgo", "?"))
+    else:
+        model = "modelo -" if status else "sin respuesta"
+        segment = "-"
+    request_id = body.get("request_id") or "-"
+    return f"{seq:04d} · {status:3d} · {model} · {segment:<5} · {latency_ms:5.0f} ms · {request_id}"
+
+
+def summary_line(versions: Counter[str], high: Counter[str], errors: int) -> str:
+    """`v1=432 (90%, alto 13%) | v3=48 (10%, alto 100%) | errores 0`."""
+    total = sum(versions.values()) or 1
+    parts = [
+        f"v{v}={n} ({n / total:.0%}, alto {high[v] / n if n else 0:.0%})"
+        for v, n in sorted(versions.items())
+    ]
+    return " | ".join(parts or ["sin respuestas 200"]) + f" | errores {errors}"
+
+
+def run_live(
+    url: str,
+    payloads: list[dict[str, Any]],
+    rng: random.Random,
+    rate: float,
+    max_requests: int,
+    workers: int,
+    timeout: float,
+    send: Any = post,
+    out: Any = None,
+    warmup: int = 0,
+) -> Stats:
+    """Trafico continuo a `rate` req/s; imprime cada respuesta y un resumen por minuto.
+
+    `warmup` requests secuenciales antes de arrancar el ritmo: con la API fria cada request
+    concurrente abriria su propio cold start (~20 s); asi el primero calienta un entorno."""
+    out = out or sys.stdout
+    stats = Stats()
+    minute_errors: Counter[int] = Counter()
+    print_lock = threading.Lock()
+    t0 = time.monotonic()
+    state = {"minute": 0}
+
+    def emit(text: str) -> None:
+        with print_lock:
+            print(text, file=out, flush=True)
+
+    def one(seq: int, body: dict[str, Any], minute: int) -> None:
+        start = time.monotonic()
+        status, resp = send(url, body, timeout)
+        latency = (time.monotonic() - start) * 1000
+        stats.add(minute, status, resp)
+        if status != 200:
+            with stats.lock:
+                minute_errors[minute] += 1
+        emit(format_live_line(seq, status, resp, latency))
+
+    def minute_summary(minute: int) -> None:
+        with stats.lock:
+            versions = Counter(stats.minute.get(minute, Counter()))
+            high = Counter(stats.minute_high.get(minute, Counter()))
+            errors = minute_errors[minute]
+        emit(f"--- min {minute + 1}: {summary_line(versions, high, errors)}")
+
+    interval = 1.0 / rate
+    seq = 0
+    pool = ThreadPoolExecutor(max_workers=max(1, workers))
+    interrupted = False
+    try:
+        for _ in range(max(0, warmup)):
+            if 0 < max_requests <= seq:
+                break
+            seq += 1
+            one(seq, rng.choice(payloads), 0)
+        t0 = time.monotonic() - seq * interval
+        while max_requests <= 0 or seq < max_requests:
+            due = t0 + seq * interval
+            now = time.monotonic()
+            if due > now:
+                time.sleep(due - now)
+            minute = int((time.monotonic() - t0) // 60)
+            if minute > state["minute"]:
+                minute_summary(state["minute"])
+                state["minute"] = minute
+            seq += 1
+            pool.submit(one, seq, rng.choice(payloads), minute)
+    except KeyboardInterrupt:
+        interrupted = True
+        emit("\nCtrl-C: esperando las respuestas en vuelo...")
+    finally:
+        pool.shutdown(wait=True, cancel_futures=interrupted)
+    with stats.lock:
+        errors = sum(stats.status[s] for s in stats.status if s != 200)
+        emit(f"\nTotal: {seq} requests · {summary_line(stats.versions, stats.high, errors)}")
+        emit(f"HTTP status: {dict(sorted(stats.status.items()))}  (0 = error de red/timeout)")
+    return stats
 
 
 def _fmt(counter: Counter[str]) -> str:
@@ -129,7 +240,9 @@ def _fmt(counter: Counter[str]) -> str:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--api-url", default=os.environ.get("API_URL", ""), help="default: $API_URL")
-    ap.add_argument("--requests", "-n", type=int, default=1500, help="total de requests (1500)")
+    ap.add_argument(
+        "--requests", "-n", type=int, default=None, help="total (1500; --live: sin limite)"
+    )
     ap.add_argument("--minutes", "-m", type=float, default=5.0, help="duracion en minutos (5)")
     ap.add_argument("--period", default=os.environ.get("PERIOD", "202408"))
     ap.add_argument("--data-root", type=Path, default=ROOT / "data" / "raw")
@@ -137,12 +250,39 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--timeout", type=float, default=30.0)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--dry-run", action="store_true", help="solo imprime el plan; no envia nada")
+    ap.add_argument("--live", action="store_true", help="una linea por request hasta Ctrl-C / -n")
+    ap.add_argument("--rate", type=float, default=8.0, help="--live: requests por segundo (8)")
+    ap.add_argument("--warmup", type=int, default=1, help="--live: requests secuenciales previos")
     args = ap.parse_args(argv)
 
-    if args.requests < 1 or args.minutes <= 0:
-        ap.error("--requests >= 1 y --minutes > 0")
     payloads, source = load_payloads(args.period, args.data_root)
     rng = random.Random(args.seed)
+    if args.live:
+        if args.rate <= 0:
+            ap.error("--rate > 0")
+        n = args.requests or 0
+        url = args.api_url.rstrip("/") + "/predict"
+        target = url if args.api_url else "<API_URL sin definir>"
+        limit = "hasta Ctrl-C" if n <= 0 else f"{n} requests"
+        print(f"Trafico LIVE: {args.rate:g} req/s -> {target} ({limit}) · payloads: {source}")
+        print(
+            f"Con canary 10 %: ~{args.rate * 60 * 0.10:.0f} predicciones/min de la version nueva "
+            "(la alarma de calidad exige >= min_predictions de config/model.json)."
+        )
+        if args.dry_run:
+            return 0
+        if not args.api_url:
+            print("Definir API_URL o --api-url (output ApiUrl del stack online).", file=sys.stderr)
+            return 2
+        stats = run_live(
+            url, payloads, rng, args.rate, n, args.workers, args.timeout, warmup=args.warmup
+        )
+        return 0 if sum(stats.versions.values()) else 1
+
+    if args.requests is None:
+        args.requests = 1500
+    if args.requests < 1 or args.minutes <= 0:
+        ap.error("--requests >= 1 y --minutes > 0")
     interval = args.minutes * 60 / args.requests
     url = args.api_url.rstrip("/") + "/predict"
     print(
