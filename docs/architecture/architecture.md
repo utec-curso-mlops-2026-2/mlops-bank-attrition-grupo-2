@@ -98,11 +98,13 @@ sequenceDiagram
     GA->>GA: OIDC -> AWS role, secrets MLflow
     GA->>TR: attrition train --period P --no-auto-promote [--tune]
     TR->>S3: lee clientes + requerimientos (sha256 = data_version)
-    TR->>TR: build_features -> split train/test -> Pipeline(imputación+encoding+modelo)
-    loop LR, RF, LightGBM, HistGB (+ trials Optuna anidados)
-        TR->>MF: run hijo: params, métricas train/CV/test, ROC, importancia, matriz de confusión, MLflow Model (signature + input_example + conda/requirements) y drift_reference.json
+    TR->>TR: build_features -> split train/valid/test 60/20/20 -> Pipeline(imputación+encoding+modelo)
+    loop LR, RF, LightGBM, HistGB (+ trials Optuna anidados, CV solo en train)
+        TR->>MF: run hijo: params, métricas train/valid, ROC, importancia, matriz de confusión top 20 %
     end
-    TR->>TR: selección: max cv_auc (CV 3-fold solo en train) con train_auc - cv_auc <= 0.05 (el test solo se reporta)
+    TR->>TR: selección: max valid_auc con train_auc - valid_auc <= 0.05 (el test no participa)
+    TR->>TR: calibración isotónica del elegido sobre valid (umbrales absolutos de segmento)
+    TR->>MF: run final-<modelo>: única evaluación en test (AUC, KS, top 20 %, Brier/ECE, tasa por segmento), MLflow Model calibrado (signature + input_example + requirements) y drift_reference.json
     TR->>MF: run padre: tabla comparativa, motivo de selección, stats del score OOT
     TR->>RG: nueva versión N + alias @challenger
     GA->>RG: job promote: attrition promote --version N

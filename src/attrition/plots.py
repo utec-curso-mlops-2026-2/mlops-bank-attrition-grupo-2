@@ -12,7 +12,14 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from sklearn.metrics import roc_curve  # noqa: E402
 
-from attrition.metrics import auc, confusion, gains_table, ks_statistic  # noqa: E402
+from attrition.metrics import (  # noqa: E402
+    auc,
+    calibration_table,
+    confusion,
+    expected_calibration_error,
+    gains_table,
+    ks_statistic,
+)
 
 
 def _save(fig: plt.Figure, path: Path) -> Path:
@@ -76,8 +83,9 @@ def plot_gain_lift(
     return _save(fig, path)
 
 
-def plot_confusion(y: np.ndarray, s: np.ndarray, threshold: float, path: Path) -> Path:
-    cm = confusion(y, s, threshold)
+def plot_confusion(y: np.ndarray, s: np.ndarray, top_pct: float, path: Path) -> Path:
+    """Matriz de confusion contactando el top `top_pct`% de mayor score."""
+    cm = confusion(y, s, top_pct)
     fig, ax = plt.subplots(figsize=(4, 4))
     ax.imshow(cm, cmap="Blues")
     for (i, j), v in np.ndenumerate(cm):
@@ -85,10 +93,30 @@ def plot_confusion(y: np.ndarray, s: np.ndarray, threshold: float, path: Path) -
     ax.set(
         xticks=[0, 1],
         yticks=[0, 1],
-        xlabel="Predicho",
+        xticklabels=["No contacta", "Contacta"],
+        yticklabels=["No fuga", "Fuga"],
+        xlabel=f"Decision (top {top_pct:g} %)",
         ylabel="Real",
-        title=f"Matriz de confusion (umbral={threshold})",
+        title=f"Matriz de confusion (top {top_pct:g} %)",
     )
+    return _save(fig, path)
+
+
+def plot_calibration(
+    y: np.ndarray, scores: dict[str, np.ndarray], path: Path, n_bins: int = 10
+) -> Path:
+    """Curva de confiabilidad: prob. media predicha vs tasa real (bins de igual frecuencia)."""
+    fig, ax = plt.subplots(figsize=(5, 5))
+    hi = 0.0
+    for name, s in scores.items():
+        t = calibration_table(y, s, n_bins)
+        ece = expected_calibration_error(y, s, n_bins)
+        ax.plot(t["prob_media"], t["tasa_real"], marker="o", label=f"{name} (ECE={ece:.3f})")
+        hi = max(hi, float(t["prob_media"].max()), float(t["tasa_real"].max()))
+    hi = min(1.0, hi * 1.05 + 1e-3)
+    ax.plot([0, hi], [0, hi], "--", color="grey", label="Perfecta")
+    ax.set(xlabel="Probabilidad media predicha", ylabel="Tasa de fuga real", title="Calibracion")
+    ax.legend(loc="upper left")
     return _save(fig, path)
 
 

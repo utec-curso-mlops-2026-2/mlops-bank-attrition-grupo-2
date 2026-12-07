@@ -37,6 +37,12 @@ def test_validate_gate(cfg):
     res = validate_gate({"test_auc": 0.6, "test_ks": 0.1, "overfit_gap_auc": 0.2}, g)
     assert not res.passed and len(res.reasons) == 3
     assert not validate_gate({}, g).passed
+    # calibracion: se exige ECE en test si la version lo trae (retrocompatible si no)
+    bad_ece = validate_gate({**GOOD, "test_ece": 0.2}, g)
+    assert not bad_ece.passed and "test_ece" in bad_ece.reasons[0]
+    assert validate_gate({**GOOD, "test_ece": 0.01}, g).passed
+    g.max_ece = None
+    assert validate_gate({**GOOD, "test_ece": 0.2}, g).passed
 
 
 def test_beats_champion(cfg):

@@ -3,14 +3,19 @@ import pytest
 
 from attrition.metrics import (
     auc,
+    brier,
+    calibration_table,
     capture_and_lift,
     confusion,
     evaluate,
+    expected_calibration_error,
     gains_table,
     gini,
     ks_statistic,
     score_distribution_stats,
-    threshold_metrics,
+    segment_table,
+    top_mask,
+    topk_metrics,
 )
 
 
@@ -44,14 +49,41 @@ def test_capture_and_lift_known():
     assert capture_and_lift(np.zeros(4), s[:4], 50) == (0.0, 0.0)
 
 
-def test_threshold_and_evaluate():
-    y = np.array([0, 1, 1, 0])
-    s = np.array([0.2, 0.7, 0.4, 0.6])
-    tm = threshold_metrics(y, s, 0.5)
-    assert tm["precision"] == 0.5 and tm["recall"] == 0.5
-    ev = evaluate(y, s, 0.5, [10, 20])
-    assert {"auc", "gini", "ks", "lift_top10", "capture_top20", "f1"} <= set(ev)
-    assert confusion(y, s, 0.5).tolist() == [[1, 1], [1, 1]]
+def test_topk_metrics_and_evaluate():
+    # 10 clientes, 2 fugas; contactar el top 20 % = 2 clientes (scores 1.0 y 0.89)
+    y = np.array([1, 0, 1, 0, 0, 0, 0, 0, 0, 0])
+    s = np.linspace(1, 0, 10)
+    tm = topk_metrics(y, s, 20)
+    assert tm["precision_top20"] == 0.5 and tm["recall_top20"] == 0.5
+    assert tm["f1_top20"] == pytest.approx(0.5)
+    assert tm["score_cutoff_top20"] == pytest.approx(s[1])
+    assert top_mask(s, 20).sum() == 2
+    # la matriz usa la misma regla de contacto (no un umbral fijo de probabilidad)
+    assert confusion(y, s, 20).tolist() == [[7, 1], [1, 1]]
+    ev = evaluate(y, s, 20, [10, 20])
+    assert {"auc", "ks", "lift_top10", "capture_top20", "precision_top20", "f1_top20"} <= set(ev)
+    assert {"brier", "ece", "mean_score"} <= set(ev)
+    assert "precision" not in ev and "f1" not in ev
+    assert ev["recall_top20"] == pytest.approx(ev["capture_top20"])
+    # sin positivos no divide por cero
+    assert topk_metrics(np.zeros(4), s[:4], 50)["recall_top50"] == 0.0
+
+
+def test_calibration_metrics():
+    rng = np.random.default_rng(0)
+    p = rng.uniform(0, 0.6, 20_000)
+    y = (rng.random(p.size) < p).astype(int)  # p esta calibrada por construccion
+    assert expected_calibration_error(y, p) < 0.02
+    assert expected_calibration_error(y, np.clip(p * 1.6, 0, 1)) > 0.1  # sobreestimada
+    assert brier(y, p) < brier(y, np.clip(p * 1.6, 0, 1))
+    t = calibration_table(y, p, 5)
+    assert len(t) == 5 and t["n"].sum() == p.size
+
+
+def test_segment_table():
+    t = segment_table(np.array([1, 0, 0, 1]), np.array(["alto", "alto", "bajo", "bajo"]))
+    assert t.set_index("seg").loc["alto", "tasa_real"] == 0.5
+    assert t["pct"].sum() == pytest.approx(1.0)
 
 
 def test_gains_table_and_stats():

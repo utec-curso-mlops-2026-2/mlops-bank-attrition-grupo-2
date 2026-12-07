@@ -122,10 +122,27 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
   (los de fuera de ventana o futuros se descartan -> sin fuga de informacion).
 - Anomalia de datos: el train trae `CODMES=201208`, pero sus requerimientos son 202403-202407 y
   el diccionario indica que `_MENOS0` = 202408. Se corrige con `data.codmes_aliases: {201208: 202408}`.
-- Seleccion: max `cv_auc` (StratifiedKFold `tuning.cv_folds` solo sobre train, mismos folds que
-  Optuna) sujeto a `train_auc - cv_auc <= selection.max_overfit_gap`. El test no participa en
-  la seleccion: se usa solo para reportar y para la compuerta del registry (`gate.metric`).
-- Registro: nueva version -> `@challenger`; compuerta `auc_min`, `ks_min`, `max_overfit_gap`;
+- Split estratificado train / valid / test = 60 / 20 / 20 (`split.valid_size`, `split.test_size`,
+  seed 42). El test se separa primero con la misma semilla y fraccion que el split historico
+  80/20, asi el test no cambia entre versiones del pipeline.
+- Seleccion: max `valid_auc` sujeto a `train_auc - valid_auc <= selection.max_overfit_gap`.
+  Optuna (si esta activo) optimiza CV solo sobre train. **El test es intocable**: no participa en
+  la seleccion ni en la calibracion; se evalua una sola vez, con el modelo final.
+- Calibracion (`calibration.method`, default isotonica): el modelo elegido se envuelve en
+  `CalibratedClassifierCV(FrozenEstimator(pipeline))` ajustado sobre valid (no re-entrena el
+  pipeline). Es necesaria porque `scoring.segments` usa umbrales ABSOLUTOS (alto >= 0.35,
+  medio >= 0.15). Se registran `test_brier`/`test_ece` (calibrado) vs `test_brier_raw`/
+  `test_ece_raw`, la curva `evaluation/calibration.png` y la tasa real por segmento en test
+  (`test_tasa_segmento_*`, `evaluation/segments_test.csv`).
+- Metricas de negocio al contactar el top `evaluation.contact_pct` = 20 %: `precision_top20`,
+  `recall_top20` (= `capture_top20`), `f1_top20`, `score_cutoff_top20` y matriz de confusion
+  `confusion_matrix_top.png`. Reemplazan a precision/recall/f1 con umbral 0.5, que no tenia
+  sentido operativo con ~15 % de fuga.
+- MLflow: un run hijo por candidato (metricas train/valid, graficos sobre valid) y un run hijo
+  `final-<modelo>` con el modelo calibrado, metricas de test, `drift_reference.json` y el MLflow
+  Model que se registra.
+- Registro: nueva version -> `@challenger`; compuerta `auc_min`, `ks_min`, `max_overfit_gap`,
+  `max_ece` (calibracion en test; versiones antiguas sin `test_ece` no se penalizan);
   promueve a `@champion` si pasa y supera al champion en `gate.metric` (+`min_improvement`).
 - Referencia de drift (`monitoring/drift_reference.json`: bins por cuantiles de train, categorias,
   distribucion del score train) se guarda en el run del modelo; `score-batch`/`drift` la descargan
@@ -133,6 +150,12 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
 - Feature Store (`feature_store.py`) solo con boto3, import perezoso, apagado por defecto.
 
 ## 6. Resultados reales (corrida local, `attrition train --tune`)
+
+> **Nota:** esta tabla corresponde al protocolo anterior (split 80/20, seleccion por CV sobre
+> train, precision/recall con umbral 0.5). Con el protocolo actual (train/valid/test 60/20/20,
+> calibracion, metricas top 20 %) hay que re-ejecutar `attrition train --tune` (o el workflow
+> `train.yml`) y actualizar esta seccion y `docs/results/metrics_summary.json`. El test es el
+> mismo conjunto de 11,200 clientes.
 
 Datos: 56,000 clientes train (tasa de fuga 15.46%), split estratificado 80/20 (seed 42):
 44,800 train / 11,200 test; 150 features; data_version `202408-e2bd96e2ac84`.

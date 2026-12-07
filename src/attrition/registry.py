@@ -11,7 +11,18 @@ from attrition.logging_utils import get_logger
 
 log = get_logger(__name__)
 
-GATE_METRICS = ("test_auc", "test_ks", "overfit_gap_auc", "test_gini", "test_capture_top10")
+GATE_METRICS = (
+    "test_auc",
+    "test_ks",
+    "overfit_gap_auc",
+    "test_gini",
+    "test_capture_top10",
+    "test_capture_top20",
+    "test_precision_top20",
+    "test_ece",
+    "test_brier",
+    "valid_auc",
+)
 
 
 @dataclass
@@ -46,6 +57,10 @@ def validate_gate(metrics: dict[str, float], gate: GateConfig) -> GateResult:
         reasons.append(f"test_ks={ks} < ks_min={gate.ks_min}")
     if gap is not None and gap > gate.max_overfit_gap:
         reasons.append(f"overfit_gap_auc={gap:.4f} > max_overfit_gap={gate.max_overfit_gap}")
+    ece = metrics.get("test_ece")
+    # Versiones previas a la calibracion no traen test_ece: no se les exige (retrocompatible)
+    if gate.max_ece is not None and ece is not None and ece > gate.max_ece:
+        reasons.append(f"test_ece={ece:.4f} > max_ece={gate.max_ece}")
     return GateResult(passed=not reasons, reasons=reasons)
 
 

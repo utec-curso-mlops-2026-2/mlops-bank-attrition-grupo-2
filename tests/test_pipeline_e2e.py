@@ -45,15 +45,38 @@ def test_training_summary(trained):
     assert summary["registry"]["version"] == "1"
     assert summary["registry"]["promotion"]["promoted"] is True
     assert summary["tuning"]["n_trials"] == 2
+    assert summary["n_train"] + summary["n_valid"] + summary["n_test"] == summary["n_rows"]
     for m in summary["models"].values():
-        assert {"test_auc", "test_ks", "test_lift_top10", "test_capture_top20"} <= set(m)
-        assert {"cv_auc", "cv_auc_std", "overfit_gap_cv_auc"} <= set(m)
-        assert m["overfit_gap_cv_auc"] == pytest.approx(m["train_auc"] - m["cv_auc"], abs=1e-5)
-    assert "tuning_improvement_cv_auc" in summary["models"]["lightgbm_optuna"]
-    # la seleccion se hace con CV sobre train: el elegido es el de mayor cv_auc
-    best_cv = max(summary["models"], key=lambda k: summary["models"][k]["cv_auc"])
-    assert summary["best_model"] == best_cv
-    assert summary["selection_reason"].startswith("max cv_auc")
+        # candidatos: solo train/valid. El test es intocable hasta el modelo final.
+        assert not any(k.startswith("test_") for k in m)
+        assert {"valid_auc", "valid_ks", "valid_capture_top20", "valid_precision_top20"} <= set(m)
+        assert m["overfit_gap_valid_auc"] == pytest.approx(
+            m["train_auc"] - m["valid_auc"], abs=1e-5
+        )
+    assert "tuning_improvement_valid_auc" in summary["models"]["lightgbm_optuna"]
+    # la seleccion se hace con valid: el elegido es el de mayor valid_auc
+    best_valid = max(summary["models"], key=lambda k: summary["models"][k]["valid_auc"])
+    assert summary["best_model"] == best_valid
+    assert summary["selection_reason"].startswith("max valid_auc")
+    final = summary["final"]
+    assert final["model"] == summary["best_model"] and final["calibration"] == "isotonic"
+    fm = final["metrics"]
+    assert {"test_auc", "test_ks", "test_capture_top20", "test_precision_top20"} <= set(fm)
+    assert {"test_brier", "test_ece", "test_brier_raw", "test_ece_raw"} <= set(fm)
+    assert any(k.startswith("test_tasa_segmento_") for k in fm)
+    assert fm["overfit_gap_auc"] == pytest.approx(fm["train_auc"] - fm["test_auc"], abs=1e-5)
+
+
+def test_registered_model_is_calibrated(trained):
+    cfg, summary = trained
+    from sklearn.calibration import CalibratedClassifierCV
+
+    model, meta = load_model_by_alias(cfg, "champion")
+    assert isinstance(model, CalibratedClassifierCV)
+    assert meta["run_id"] == summary["final"]["run_id"]
+    client = get_client(cfg)
+    mv = client.get_model_version(cfg.registry.model_name, meta["model_version"])
+    assert mv.tags["calibration"] == "isotonic" and "test_ece" in mv.tags
 
 
 def test_registry_aliases_and_load(trained):
@@ -194,8 +217,8 @@ def test_publish_features_dry_run(trained, monkeypatch):
 def test_select_best_rules():
     from types import SimpleNamespace
 
-    a = SimpleNamespace(name="a", metrics={"cv_auc": 0.9, "overfit_gap_cv_auc": 0.2})
-    b = SimpleNamespace(name="b", metrics={"cv_auc": 0.8, "overfit_gap_cv_auc": 0.01})
+    a = SimpleNamespace(name="a", metrics={"valid_auc": 0.9, "overfit_gap_valid_auc": 0.2})
+    b = SimpleNamespace(name="b", metrics={"valid_auc": 0.8, "overfit_gap_valid_auc": 0.01})
     assert select_best([a, b], "auc", 0.05)[0].name == "b"
     best, reason = select_best([a], "auc", 0.05)
     assert best.name == "a" and "ninguno" in reason
@@ -204,34 +227,37 @@ def test_select_best_rules():
 
 
 def test_select_best_ignores_test_metrics():
-    """Sin sesgo de seleccion: el mejor en test pero peor en CV NO se elige."""
+    """Sin sesgo de seleccion: el mejor en test pero peor en valid NO se elige."""
     from types import SimpleNamespace
 
     best_test = SimpleNamespace(
         name="best_test",
-        metrics={
-            "cv_auc": 0.80,
-            "test_auc": 0.95,
-            "overfit_gap_cv_auc": 0.01,
-            "overfit_gap_auc": 0.0,
-        },
+        metrics={"valid_auc": 0.80, "test_auc": 0.95, "overfit_gap_valid_auc": 0.01},
     )
-    best_cv = SimpleNamespace(
-        name="best_cv",
-        metrics={
-            "cv_auc": 0.85,
-            "test_auc": 0.70,
-            "overfit_gap_cv_auc": 0.01,
-            "overfit_gap_auc": 0.30,
-        },
+    best_valid = SimpleNamespace(
+        name="best_valid",
+        metrics={"valid_auc": 0.85, "test_auc": 0.70, "overfit_gap_valid_auc": 0.01},
     )
-    best, reason = select_best([best_test, best_cv], "auc", 0.05)
-    assert best.name == "best_cv" and "cv_auc" in reason and "test" not in reason
-    # el gap que filtra es train-CV, no train-test
-    no_test = [
-        SimpleNamespace(
-            name=c.name, metrics={k: v for k, v in c.metrics.items() if "test" not in k}
-        )
-        for c in (best_test, best_cv)
-    ]
-    assert select_best(no_test, "auc", 0.05)[0].name == "best_cv"
+    best, reason = select_best([best_test, best_valid], "auc", 0.05)
+    assert best.name == "best_valid" and "valid_auc" in reason and "test" not in reason
+
+
+def test_split_train_valid_test(cfg):
+    import numpy as np
+
+    from attrition.train import split_data
+
+    rng = np.random.default_rng(0)
+    X = pd.DataFrame({"a": rng.random(1000)}, index=np.arange(1000))
+    y = pd.Series((rng.random(1000) < 0.15).astype(int), index=X.index)
+    sp = split_data(X, y, cfg)
+    assert (len(sp.X_train), len(sp.X_valid), len(sp.X_test)) == (600, 200, 200)
+    idx = [set(sp.X_train.index), set(sp.X_valid.index), set(sp.X_test.index)]
+    assert not (idx[0] & idx[1] or idx[0] & idx[2] or idx[1] & idx[2])
+    for part in (sp.y_train, sp.y_valid, sp.y_test):  # estratificado
+        assert part.mean() == pytest.approx(y.mean(), abs=0.01)
+    # el test es el mismo que con el split train/test historico (misma semilla y fraccion)
+    from sklearn.model_selection import train_test_split
+
+    _, X_te_old = train_test_split(X, test_size=0.2, random_state=cfg.project.seed, stratify=y)
+    assert set(X_te_old.index) == idx[2]

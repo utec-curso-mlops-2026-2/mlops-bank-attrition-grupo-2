@@ -173,6 +173,7 @@ def build_local_project(tmp_path: Path, cfg: Settings) -> Settings:
     cfg.registry.gate.auc_min = 0.0
     cfg.registry.gate.ks_min = 0.0
     cfg.registry.gate.max_overfit_gap = 1.0
+    cfg.registry.gate.max_ece = None  # muestra sintetica chica: ECE ruidoso
     cfg.selection.max_overfit_gap = 1.0
     cfg.tuning.n_trials = 2
     cfg.tuning.cv_folds = 2

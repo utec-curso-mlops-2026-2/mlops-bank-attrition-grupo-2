@@ -123,15 +123,19 @@ la misma función versionada en el paquete (no por un store).
 ## 4.1 Proceso (R2)
 
 Pipeline modular y parametrizado (`attrition train`): cruce clientes + requerimientos -> features
--> split estratificado 80/20 (semilla 42) -> preprocesamiento ajustado en train -> 4 algoritmos
-(+ LightGBM optimizado con Optuna, 15 trials, CV 3-fold, runs anidados) -> selección -> scoring
-del OOT. Rutas, semillas, hiperparámetros, umbrales y espacio de búsqueda viven en
-`config/config.yaml`. **Criterio de selección:** máximo AUC de validación cruzada (3-fold
-estratificado, solo sobre train, mismos folds que Optuna) entre los modelos con
-`AUC_train - AUC_CV <= 0.05`. El test (20 %) no interviene en la selección: se usa únicamente
-para reportar las métricas finales y para la compuerta del registry. Una revisión de pares
-detectó sesgo de selección (se elegía y se reportaba con el mismo test); se corrigió
-seleccionando con CV sobre train.
+-> split estratificado train / valid / test 60/20/20 (semilla 42) -> preprocesamiento ajustado en
+train -> 4 algoritmos (+ LightGBM optimizado con Optuna, 15 trials, CV 3-fold solo en train, runs
+anidados) -> selección (valid) -> calibración (valid) -> evaluación final (test) -> scoring del
+OOT. Rutas, semillas, hiperparámetros, umbrales y espacio de búsqueda viven en
+`config/config.yaml`. **Criterio de selección:** máximo AUC en validación entre los modelos con
+`AUC_train - AUC_valid <= 0.05`. **El test (20 %) es intocable:** no interviene en la selección
+ni en la calibración; se evalúa una sola vez con el modelo final, para reportar y para la
+compuerta del registry. **Calibración:** los segmentos alto/medio usan umbrales absolutos de
+probabilidad (0.35 / 0.15), así que el modelo elegido se calibra con regresión isotónica sobre
+valid y se verifica en test (Brier, ECE y tasa real por segmento; la compuerta exige
+ECE <= 0.05). **Métricas de negocio:** precisión, recall, F1 y matriz de confusión se miden al
+contactar el top 20 % de mayor riesgo (la acción comercial real), en lugar del umbral 0.5, que
+no tenía sentido con una tasa de fuga de ~15 %.
 
 ## 4.2 Resultados (selección por AUC CV en train; métricas en test, 11 200 clientes)
 

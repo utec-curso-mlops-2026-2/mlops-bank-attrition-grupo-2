@@ -71,8 +71,11 @@ features:
                             Producto 01, Producto 05, Producto 04]
     recent_months: [1, 3]   # conteos en los ultimos n meses (n=1 => solo mes 0)
 
+# train / valid / test = 60 / 20 / 20 (estratificado). El test es intocable: no participa en la
+# seleccion ni en la calibracion; se evalua una sola vez con el modelo final.
 split:
-  test_size: 0.2
+  valid_size: 0.2           # seleccion del modelo + ajuste del calibrador
+  test_size: 0.2            # reporte final + compuerta del registry
   stratify: true
 
 preprocessing:
@@ -102,20 +105,28 @@ models:
              l2_regularization: 1.0}
 
 selection:
-  # Se elige con CV estratificada SOLO sobre train (folds/semilla = tuning.cv_folds / project.seed).
-  # El test queda reservado para el reporte final y la compuerta del registry (sin sesgo de seleccion).
-  metric: auc               # se maximiza cv_<metric> (CV sobre train), no test_<metric>
-  max_overfit_gap: 0.05     # train_auc - cv_auc <= gap (si nadie cumple, se toma la mejor metrica)
+  # Se elige con el set de validacion (hold-out). El test no participa (sin sesgo de seleccion).
+  metric: auc               # se maximiza valid_<metric>
+  max_overfit_gap: 0.05     # train_auc - valid_auc <= gap (si nadie cumple, se toma la mejor metrica)
 
 evaluation:
-  threshold: 0.5            # umbral para precision/recall/f1/matriz de confusion
+  # Regla de negocio: se contacta el top 20 % de mayor riesgo. precision/recall/f1 y la matriz de
+  # confusion se miden sobre ese top (reemplaza al umbral 0.5, sin sentido con ~15 % de fuga).
+  contact_pct: 20
   lift_percentiles: [10, 20]
+  calibration_bins: 10      # bins de igual frecuencia para ECE y curva de calibracion
+
+calibration:
+  # Los segmentos alto/medio usan umbrales ABSOLUTOS de probabilidad (scoring.segments): el modelo
+  # elegido se calibra con valid para que "0.35" signifique ~35 % de fuga real.
+  enabled: true
+  method: isotonic          # isotonic | sigmoid (Platt). valid tiene ~11k filas: isotonic es estable
 
 tuning:
   enabled: false            # bonus: Optuna (nested runs). Activar con --tune o aqui
   model: lightgbm
   n_trials: 15
-  cv_folds: 3               # tambien lo usa la seleccion de modelo (cv_auc de cada candidato)
+  cv_folds: 3               # CV de Optuna, solo sobre train
   timeout_seconds: 600
   # Espacio acotado a la region regularizada (arboles grandes sobreajustan: gap > 0.05)
   search_space:
@@ -143,7 +154,8 @@ registry:
     metric: test_auc                  # el test solo se usa aqui y en el reporte (no en seleccion)
     auc_min: 0.70
     ks_min: 0.30
-    max_overfit_gap: 0.05
+    max_overfit_gap: 0.05             # train_auc - test_auc del modelo final
+    max_ece: 0.05                     # error de calibracion en test (segmentos con umbral absoluto)
     min_improvement: 0.0              # challenger debe superar champion por >= este delta
 
 scoring:
@@ -153,7 +165,8 @@ scoring:
   monitoring_prefix: monitoring
   formats: [csv, parquet]
   n_deciles: 10
-  # Segmento de riesgo por probabilidad (prob >= alto => alto; >= medio => medio; resto bajo)
+  # Segmento de riesgo por probabilidad CALIBRADA (prob >= alto => alto; >= medio => medio; resto
+  # bajo). La tasa real por segmento en test se registra en MLflow (test_tasa_segmento_*).
   segments:
     alto: 0.35
     medio: 0.15
