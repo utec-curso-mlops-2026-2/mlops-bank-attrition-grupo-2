@@ -1,0 +1,4 @@
+# Margenes para build_pdf_typst.py (equivalente a geometry:margin=1.8cm de build_pdf.sh)
+margin:
+  x: 1.8cm
+  y: 1.8cm

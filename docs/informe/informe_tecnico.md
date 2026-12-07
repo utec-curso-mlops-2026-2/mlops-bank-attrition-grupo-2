@@ -11,6 +11,7 @@ header-includes:
 
 <!--
 Generar el PDF (máx. 10 páginas sin anexos):  ./docs/informe/build_pdf.sh
+Sin LaTeX (p.ej. Windows):  pip install pypandoc_binary typst && python docs/informe/build_pdf_typst.py
 Las capturas aún no tomadas se renderizan como recuadros "Captura pendiente" (filtro
 docs/informe/pendientes.lua). Al guardarlas en docs/evidencias/img/ con el nombre indicado y
 volver a ejecutar el script, aparecen en el PDF. Lista completa: docs/evidencias/README.md.
@@ -153,7 +154,11 @@ no tenía sentido con una tasa de fuga de ~15 %.
 eligió con el criterio anterior (test); con el criterio corregido el último entrenamiento elige
 LightGBM + Optuna (AUC CV 0.837, test 0.842), que aún no está registrado en AWS. Las diferencias
 de AUC CV entre los tres mejores modelos (~0.003) están dentro de la desviación entre folds
-(~0.004-0.005), por lo que la elección no cambia materialmente el desempeño.
+(~0.004-0.005), por lo que la elección no cambia materialmente el desempeño. Las cifras de esta
+tabla se obtuvieron con el protocolo anterior (split 80/20 y selección por CV). Desde la
+versión 1.3 del pipeline, cada entrenamiento usa el protocolo de §4.1: selección y calibración
+en valid y una sola evaluación en el mismo test de 11 200 clientes. Ese entrenamiento registra
+además la precisión en el top 20 %, el Brier, el ECE y la tasa real por segmento.
 
 **Optuna (bonus B1).** En la experimentación, Optuna mejoró el AUC de validación cruzada de
 LightGBM de 0.8343 a 0.8369 (la mejora se mide en CV, no en test); en el test reservado el
