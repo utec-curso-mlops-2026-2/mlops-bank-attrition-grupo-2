@@ -1,4 +1,8 @@
 version: 2
+# Etiquetas: el repo etiqueta los PRs por scope del titulo (workflow "PR Label": data/ml/mlops/devops).
+# Los PRs de Dependabot usan scope deps/deps-dev, que no tiene etiqueta asociada, asi que se desactivan
+# las etiquetas (labels: []). Si se definieran etiquetas que no existen en el repo, Dependabot
+# comenta "The following labels could not be found" en cada PR.
 updates:
   - package-ecosystem: pip
     directory: "/"
@@ -8,7 +12,7 @@ updates:
       timezone: America/Lima
     target-branch: master
     open-pull-requests-limit: 5
-    labels: [dependencies, python]
+    labels: []
     commit-message:
       prefix: build
       prefix-development: build
@@ -20,6 +24,11 @@ updates:
         patterns: ["fastapi", "uvicorn*", "mangum", "pydantic*"]
       dev-tools:
         patterns: ["pytest*", "ruff", "httpx"]
+      # Resto de dependencias (boto3, pyyaml, typer, cloudpickle, matplotlib, scipy, pytest-cov...):
+      # antes llegaban en un PR por paquete. Dependabot asigna cada paquete al primer grupo que
+      # coincide, por eso este comodin va al final y no absorbe ml-stack/serving/dev-tools.
+      otros:
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: "/"
@@ -28,7 +37,7 @@ updates:
       day: monday
       timezone: America/Lima
     target-branch: master
-    labels: [dependencies, ci]
+    labels: []
     commit-message:
       prefix: ci
       include: scope
@@ -41,7 +50,7 @@ updates:
     schedule:
       interval: monthly
     target-branch: master
-    labels: [dependencies, docker]
+    labels: []
     commit-message:
       prefix: build
       include: scope
