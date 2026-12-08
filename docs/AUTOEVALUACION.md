@@ -56,7 +56,7 @@ tags (commit, autor, versión de datos), autolog. Servidor remoto definido en `m
 Falta: desplegarlo y ejecutar `train.yml` contra él (hoy los runs están en sqlite local).
 
 **5. Modelos / Registry.** MLflow Model con signature, input example y requirements;
-`@challenger`/`@champion`; compuerta AUC/KS/gap + mejora estricta; batch y API cargan por alias.
+`@challenger`/`@champion`; compuerta AUC/KS/gap + mejora estricta; batch y API cargan la versión fija de `config/model.json` (hoy v2).
 Evidencia local real: v4 empató con v3 y **no** se promovió.
 
 **6. CI/CD.** `ci.yml` (PR, pytest, ruff, IaC lint, docker build, check agregador), `train.yml`

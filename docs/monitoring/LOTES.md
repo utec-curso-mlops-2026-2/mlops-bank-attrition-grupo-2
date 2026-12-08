@@ -5,8 +5,10 @@ La guía del integrador ("Pruebas de drift en un modelo de abandono bancario") e
 cómo se mapea cada paso de la guía a comandos del repo, cómo correrlo en local y en AWS, y qué
 desviaciones conocidas tiene nuestro pipeline respecto de la guía.
 
-Resultados de la corrida local: [`docs/results/monitoreo_lotes.md`](../results/monitoreo_lotes.md)
-(**smoke run con el modelo del MLflow local, no con la v1 productiva de AWS**).
+Resultados de la corrida en AWS (ECS) con la v2 fija:
+[`docs/results/monitoreo_lotes.md`](../results/monitoreo_lotes.md) (JSON fuente en
+[`docs/evidencias/artifacts/monitoreo_lotes_aws_v2.json`](../evidencias/artifacts/monitoreo_lotes_aws_v2.json)).
+Resumen en la sección 7.
 
 ## 1. Insumos
 
@@ -67,7 +69,7 @@ make evaluate-labels PERIOD=202501 EVAL_DATE=2025-04-01 CONTROL_PERIOD=202412
 duplicados, si un CODMES aparece en dos lotes, o si un archivo de destino ya existe con otro
 contenido (protege `data/raw/202408/`; usar `--force` para reemplazar).
 
-## 5. Ejecución en AWS (modelo productivo v1)
+## 5. Ejecución en AWS (modelo productivo)
 
 Requiere credenciales AWS y el bucket del stack base. Después del merge, el CD publica la imagen
 batch con estos comandos y redeploya el stack batch (el rol de la tarea ahora puede leer
@@ -111,15 +113,43 @@ dispara (si `CLOUDWATCH_METRICS_ENABLED=true` en la tarea).
    (`MODEL_VERSION`; es lo que alimenta CloudWatch).
    La referencia sep-nov que pide la guía se calcula aparte en `monitor-lotes`, con los mismos
    bins; la tabla reporta **ambas**.
-2. **`DICTAMEN` se usa en las features** (`req_n_dictamen_*`, `req_n_reclamo_no_procede`) y la guía
-   pide excluirlo. Quitarlo cambia el vector de entrada y obliga a reentrenar y registrar una
-   nueva versión, lo que contradice "mantén el modelo fijo"; se documenta como desviación.
+2. ~~**`DICTAMEN` se usa en las features**~~ **Resuelta.** La v1 usaba `req_n_dictamen_*` y
+   `req_n_reclamo_no_procede`; el PR #36 excluyó `DICTAMEN` y la v2 (promovida por canary el
+   08/12/2026, la que puntúa todos los lotes) ya no lo usa. El modelo se mantiene fijo (v2) en
+   todos los cortes.
 3. **Horizonte del target distinto**: el modelo se entrenó con fuga en los 6 meses siguientes
    (ver `PLAN_MONITOREO.md`); las etiquetas de la guía miden abandono el **mes siguiente**. Las
    métricas con etiquetas no son comparables 1:1 con las de test del registry (AUC test ≈ 0,84 vs
-   ≈ 0,72-0,75 en los lotes en la corrida local); por eso las comparaciones de la guía se hacen
+   0,706-0,750 en los lotes con la v2 en AWS) y la captura top 20 % queda < 0,50 en **todos** los
+   meses, incluido el control (la regla automática marca `reentrenar` por eso); por eso las comparaciones de la guía se hacen
    contra **diciembre** y no contra el test.
 4. `% provincia` se calcula sobre clientes con `FLAG_LIMA_PROVINCIA` informado (≈ 3,5 % nulos).
 5. Lote 3 (mar-abr 2025) no se entrega: las comparaciones de antigüedad y AUC vs diciembre se
    implementan y se aplican a sep-feb; quedan listas para el lote 3 con
    `make prepare-lotes` + `monitor-lotes --periods ...,202503,202504`.
+
+## 7. Resultados en AWS con la v2 (08/12/2026)
+
+Tarea ECS `6535506c56764138a318391f0ac4cc54` (`utec-bank-attrition-prod-batch-scoring:19`,
+`MODEL_VERSION=2`, `monitor-lotes --eval-date 2025-04-01`), 01:49-01:50 Lima, exit 0. Modelo
+`models:/bank-attrition/2` (run `4d333c0787764cb39ff32177ce3f4a5c`).
+
+| Corte | Rol | % provincia (Δ pp) | PSI vs sep-nov (máx) | Tasa obs. vs prob. media | AUC | % alto |
+|---|---|---|---|---|---|---|
+| 202409-202411 | referencia | 38,7-40,2 % | estable (≤ 0,008) | 12,5-15,8 % vs 13,4-15,2 % | 0,706-0,743 | 10,5-12,0 % |
+| 202412 | control | 39,7 % (+0,1) | estable (0,021) | 15,1 % vs 14,7 % | 0,737 | 11,7 % |
+| 202501 | cambio | 69,0 % (+29,4) | **crítico (0,355)** | 16,4 % vs 15,6 % | 0,750 | 12,4 % |
+| 202502 | cambio | 64,9 % (+25,4) | **crítico (0,264)** | 15,1 % vs 14,7 % | 0,737 | 11,5 % |
+
+1. **Detectado al puntuar (sin etiquetas):** en ene-feb, PSI crítico (`FLAG_LIMA_PROVINCIA`
+   0,36 / 0,26; `NRO_ACCES_CANAL2_MENOS0` 0,21 / 0,26), KS del canal 2 con p = 1,3e-42 / 4,9e-53
+   y % provincia +29,4 / +25,4 pp. Diciembre no dispara ninguna alerta.
+2. **Las etiquetas confirman que el modelo no se degradó:** calibración dentro de 1 pp, AUC de
+   ene-feb ≥ control, tasa por rango de antigüedad a ≤ 4 pp de diciembre (rangos con ≥ 30
+   clientes) y PSI del score ~0,01 (estable) aun con las entradas en crítico.
+3. **No se reentrena:** drift de entradas sin degradación del modelo (decisión con evidencia).
+
+El % "alto" se mantuvo en 10,5-12,4 % todos los meses: la alarma de calidad online
+(`max_high_risk_rate` 0,23) no habría detectado el cambio de población; por eso se vigilan
+también las entradas. Alertas detectables al puntuar: PSI, KS del canal 2, % provincia. Requieren
+etiquetas: calibración, AUC/KS, captura y tasa por rango de antigüedad.
