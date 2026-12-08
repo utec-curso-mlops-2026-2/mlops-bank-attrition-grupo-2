@@ -4,7 +4,7 @@
 [![Train](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/train.yml/badge.svg)](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/train.yml)
 [![CD](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/cd.yml/badge.svg?branch=master)](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/actions/workflows/cd.yml)
 ![Python](https://img.shields.io/badge/python-3.12-blue)
-![Coverage](https://img.shields.io/badge/coverage-97%25-brightgreen)
+![Coverage](https://img.shields.io/badge/coverage-95%25-brightgreen)
 
 Trabajo Integrador del curso **MLOps - UTEC Posgrado**. Modelo que predice qué clientes del
 segmento personas de UTEC Bank tienen mayor probabilidad de **fugar en los próximos 6 meses**,
@@ -14,7 +14,7 @@ infraestructura como código en AWS y monitoreo de drift.
 
 | Documento | Contenido |
 |---|---|
-| [`docs/informe/informe_tecnico.md`](docs/informe/informe_tecnico.md) | Informe técnico (9 secciones, exportar a PDF) |
+| [`docs/informe/informe_tecnico.md`](docs/informe/informe_tecnico.md) | Informe técnico (8 secciones + anexo de evidencias; PDF en `docs/informe/informe_tecnico.pdf`) |
 | [`docs/architecture/architecture.md`](docs/architecture/architecture.md) | Diagrama de arquitectura y secuencias |
 | [`docs/monitoring/PLAN_MONITOREO.md`](docs/monitoring/PLAN_MONITOREO.md) | Data drift, simulación y plan de model/concept drift |
 | [`docs/infra/DEPLOY.md`](docs/infra/DEPLOY.md) / [`SECURITY.md`](docs/infra/SECURITY.md) | Runbook de despliegue AWS, costos, seguridad |
@@ -43,7 +43,7 @@ base histórica fugó en los 6 meses siguientes). El negocio consume el modelo d
 v2 (este modelo, entrenado en AWS con `train.yml`; mismas métricas que la corrida local), fijada en
 `config/model.json` y promovida por canary (deployment `d-XRDOSCY8N`, ver
 [`docs/evidencias/README.md`](docs/evidencias/README.md)); reemplazó a la v1 = HistGradientBoosting
-con DICTAMEN (AUC test 0.840). El batch también lee la versión de `config/model.json` (`MODEL_VERSION`) desde su próximo despliegue:**
+con DICTAMEN (AUC test 0.840). Desde el PR #39 el batch también lee la versión de `config/model.json` (`MODEL_VERSION=2`): batch y API sirven la misma v2:**
 
 | AUC | Gini | KS | Lift top 10 % | Captura top 10 % | Captura top 20 % | Precisión top 20 % | ECE |
 |---|---|---|---|---|---|---|---|
@@ -63,17 +63,17 @@ flowchart LR
     CI -->|merge master| CD["CD: ECR + CloudFormation<br/>+ smoke test"]
     DISP["dispatch / cron"] --> TR["train.yml"]
     TR -->|runs, métricas, artefactos| MLF["MLflow Tracking<br/>(EC2 + S3)"]
-    TR -->|"@challenger -> @champion"| REG["MLflow Model Registry"]
+    TR -->|"@challenger (compuerta)"| REG["MLflow Model Registry"]
     RAW[("S3 raw/yyyymm")] --> TR
     SCH["EventBridge Scheduler<br/>día 1, 06:00 Lima"] --> ECS["ECS Fargate<br/>score-batch + drift"]
     CD --> ECS
     CD --> LMB
     RAW --> ECS
-    REG -->|"models:/bank-attrition@champion"| ECS
+    REG -->|"models:/bank-attrition/2<br/>(config/model.json)"| ECS
     ECS --> OUT[("S3 scores/ + monitoring/")]
     ECS -->|max_psi| CW["CloudWatch alarmas"] --> SNS["SNS email"]
-    APIGW["API Gateway HTTP API"] --> LMB["Lambda (contenedor)<br/>FastAPI, canary"]
-    REG -->|"@champion"| LMB
+    APIGW["API Gateway HTTP API"] --> LMB["Lambda (contenedor)<br/>FastAPI, prewarm + canary"]
+    REG -->|"models:/bank-attrition/2"| LMB
     FS["SageMaker Feature Store<br/>(opcional)"] -.-> TR
 ```
 
@@ -124,7 +124,7 @@ Lista completa en [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md#variables-de-entor
 ### 4.1 Local (sin AWS; MLflow en `sqlite:///mlflow.db`)
 
 ```bash
-make lint test                                     # ruff + shellcheck, pytest (96 tests, 97 % cobertura)
+make lint test                                     # ruff + shellcheck, pytest (186 tests, 95 % cobertura)
 attrition train --tune                             # 4 modelos + Optuna, registro @challenger y promoción @champion
 attrition promote                                  # re-evaluar challenger vs champion (compuerta)
 attrition score-batch --period 202408              # scores + drift -> outputs/scores, outputs/monitoring
@@ -154,7 +154,7 @@ make compose-batch PERIOD=202408                   # contenedor batch (ver docs/
 | Release | Merge a `master` -> `release-please.yml` (PR `chore: release x.y.z`) | Tag SemVer `vX.Y.Z`, GitHub Release, `CHANGELOG.md` |
 | Batch | Automático: EventBridge Scheduler día 1 06:00 (America/Lima). Manual: comando `RunTaskCommand` (output del stack batch) | `s3://<bucket>/scores/<yyyymm>/`, `monitoring/<yyyymm>/`, logs en CloudWatch |
 | Online | API Gateway -> Lambda (URL = output `ApiUrl`) | `/health`, `/model-info`, `/predict` |
-| Promover modelo (API + batch) | PR que edita `config/model.json` (`"version"`) -> merge -> CD | API: nueva versión de la Lambda + canary 10 % / 5 min con rollback automático (errores, 5XX y **calidad del modelo**). Batch: nueva revisión de la task definition con `MODEL_VERSION`; la próxima ejecución usa esa versión |
+| Promover modelo (API + batch) | PR que edita `config/model.json` (`"version"`) -> merge -> CD | API: nueva versión de la Lambda + hook de pre-calentamiento + canary 10 % / 10 min con rollback automático (errores, 5XX y **calidad del modelo**). Batch: nueva revisión de la task definition con `MODEL_VERSION`; la próxima ejecución usa esa versión |
 
 **Cómo promover un modelo.** La versión servida en producción se fija en
 [`config/model.json`](config/model.json) (fuente única de verdad), no en el alias del registry. Un
@@ -165,7 +165,9 @@ solo PR cambia **la API online (con canary) y el batch** (próxima ejecución pr
 2. Abrir un PR que cambie `"version": "1"` por `"version": "2"` en `config/model.json`; CI valida y
    el equipo revisa.
 3. Al mergear, `cd.yml` despliega el stack online con `ModelVersion=2`: se publica una versión nueva
-   de la Lambda y CodeDeploy hace el canary (10 % por 5 min) con rollback automático por alarmas.
+   de la Lambda; el hook `BeforeAllowTraffic` la pre-calienta (sin tráfico de usuarios) y luego
+   CodeDeploy hace el canary (10 % por 10 min en producción, variable `ONLINE_DEPLOYMENT_PREFERENCE`;
+   5 min por defecto) con rollback automático por alarmas.
    `/health` (`model_target`, `model_version`) y `/predict` (`version_modelo`) muestran qué versión
    respondió. Rollback = revertir el PR.
    En el mismo deploy el stack batch recibe `ModelVersion=2` (env `MODEL_VERSION` de la task
@@ -176,7 +178,8 @@ solo PR cambia **la API online (con canary) y el batch** (próxima ejecución pr
    métrica `max_psi` con dimensión `ModelVersion` muestran qué versión puntuó; la referencia de drift
    es la del run de entrenamiento de esa misma versión.
 4. Durante el canary, generar tráfico para que la compuerta de calidad tenga datos y se vea el
-   reparto: `make traffic` (1500 requests en 5 min con clientes reales del OOT; `DRY_RUN=1` solo
+   reparto: `make traffic` (1500 requests en 5 min con clientes reales del OOT, ajustable con
+   `TRAFFIC_MINUTES=10` para el canary de 10 min, o `make traffic-live`; `DRY_RUN=1` solo
    muestra el plan). Imprime cuántas respuestas dio cada `version_modelo` y su tasa de "alto".
 
 **Compuerta de calidad del canary.** Un modelo que responde `200` pero predice mal no lo detectan
@@ -189,14 +192,15 @@ El umbral vive junto a la versión en [`config/model.json`](config/model.json):
 
 | Campo | Valor | Cómo se calculó |
 |---|---|---|
-| `max_high_risk_rate` | `0.22` | baseline del modelo v1 = **12.49 %** de "alto" en el holdout (11 200 clientes del split de entrenamiento 202408; 12.53 % en el OOT 202408) × 1.75 = 0.2186 -> 0.22 (tope 0.95) |
+| `max_high_risk_rate` | `0.23` | baseline del modelo v2 = **13.1 %** de "alto" en el OOT 202408 (13.0 % en el test) × 1.75 -> 0.23 (tope 0.95; PR #37). Con la v1 era 12.49 % × 1.75 -> 0.22 |
 | `min_predictions` | `30` | mínimo de predicciones/min de la versión nueva para que la alarma pueda disparar (con 10 % de canary ≈ 5 req/s totales, lo que genera `make traffic`) |
 
 Al promover un modelo cuyo comportamiento esperado cambia, recalcular el baseline y ajustar el
 umbral en el mismo PR. Explicación con diagrama: [`docs/mlops/canary_modelo.md`](docs/mlops/canary_modelo.md).
 
 Batch y API leen la misma versión de `config/model.json`; el alias (`MODEL_ALIAS`, `@champion`) solo se usa si `MODEL_VERSION` está vacío (p. ej. en local).
-| Apagar | `make teardown` (conserva base y datos) | Sin costo de cómputo |
+
+**Apagar:** `make teardown` (conserva base y datos): sin costo de cómputo.
 
 ## 5. Cómo invocar el endpoint
 
@@ -228,7 +232,7 @@ curl -s -X POST "$API_URL/predict" -H "Content-Type: application/json" \
 }
 ```
 
-**Response 200** (respuesta real del endpoint desplegado en AWS, modelo `bank-attrition` v1 `@champion`, 02/12/2026; `request_id` es el header `X-Request-ID` enviado):
+**Response 200** (respuesta real del endpoint desplegado en AWS, modelo `bank-attrition` v1 `@champion`, 02/12/2026; `request_id` es el header `X-Request-ID` enviado; desde el 08/12/2026 `version_modelo` es `"2"`):
 
 ```json
 {
@@ -282,7 +286,7 @@ número de features del modelo cargado.
 |---|---|---|
 | **R1** Git / GitHub | Repo desde plantilla, modelo de ramas (se pidió gitflow; se usa **trunk-based**, ver §8), PRs revisados, protección de ramas, `.gitignore` | [`CONTRIBUTING.md`](CONTRIBUTING.md), [`docs/SETUP_GITHUB.md`](docs/SETUP_GITHUB.md), `release-please.yml`, `pr-title.yml`, `.github/CODEOWNERS`, `.github/pull_request_template.md`, [`.gitignore`](.gitignore) (datos, modelos, venv, credenciales, `infra/parameters/*.json`) |
 | **R2** Pipeline de entrenamiento | Scripts modulares en `src/`, >= 3 modelos, selección explícita, scoring OOT, métricas de negocio, parámetros en config | `src/attrition/{data,features,preprocessing,models,train,metrics}.py`, `attrition train`, `config/config.yaml` (secciones `models`, `selection`, `evaluation`) |
-| R2-bonus Optuna | Runs anidados con mejora medida | `src/attrition/tuning.py`, `attrition train --tune` (CV AUC sobre train 0.8321 -> 0.8333, valid 0.8361 -> 0.8376; la selección del modelo se hace en valid y el test se evalúa una sola vez) |
+| R2-bonus Optuna | Runs anidados con mejora medida | `src/attrition/tuning.py`, `attrition train --tune` (CV AUC sobre train 0.8316 -> 0.8333, valid 0.8361 -> 0.8378; la selección del modelo se hace en valid y el test se evalúa una sola vez) |
 | **R3** Datos / Feature Store | S3 `raw/<yyyymm>/`, versión de datos en cada run, Feature Store opcional | `attrition upload-raw`, `src/attrition/data.py` (SHA-256 + `data_version` en MLflow), `src/attrition/feature_store.py`, `attrition publish-features`, `infra/cloudformation/sagemaker-feature-store.yaml` |
 | **R4** MLflow tracking | Servidor remoto, experimentos/runs, params, métricas train/test/OOT, artefactos, tags, autolog | `infra/cloudformation/mlflow.yaml`, `src/attrition/tracking.py`, `src/attrition/train.py` (ROC, KS, gain/lift, matriz de confusión, importancia, tags `git_commit`/`data_version`/autor) |
 | **R5** Modelos / Registry | Entorno + signature + input example, aliases champion/challenger, criterio de validación, carga por alias | `src/attrition/train.py` (`log_model`), `src/attrition/registry.py` (compuerta, `promote`, `load_model_by_alias`), `attrition promote` |
@@ -330,4 +334,4 @@ revisa y aprueba el responsable técnico.
   tests y documentación. Todo el código fue revisado, integrado y es defendido por el autor.
 - **attrition-bot[bot]** abre PRs automatizados; la revisión y el merge son siempre humanos.
 
-Declaración completa en el [informe](docs/informe/informe_tecnico.md#declaración-de-uso-de-ia).
+Declaración completa en el [informe](docs/informe/informe_tecnico.md#equipo-agente-de-ia-y-declaración-de-uso-de-ia).

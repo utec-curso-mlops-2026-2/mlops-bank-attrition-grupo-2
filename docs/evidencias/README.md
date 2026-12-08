@@ -1,6 +1,6 @@
 # Evidencias de la solución desplegada en AWS
 
-Evidencias reales recolectadas el 02/12/2026 en us-east-1 (cuenta compartida del curso; el ID
+Evidencias reales recolectadas el 02/12/2026 en us-east-1, con la v1 en producción (cuenta compartida del curso; el ID
 de cuenta se reemplazó por `<ACCOUNT_ID>`). No contienen secretos, tokens ni credenciales.
 
 | Archivo | Qué evidencia | Criterio |
@@ -43,7 +43,7 @@ servidor MLflow.
 
 Promoción real del modelo sin DICTAMEN (PR #36): `train.yml` run 47991870942 registró
 `bank-attrition` v2 `@challenger` (AUC test 0.8391, KS 0.5135, ECE 0.0088; `promote=false`, así
-que `@champion` y el batch siguen en v1); el PR #37 cambió `config/model.json` a `version: "2"`
+que `@champion` siguió en v1; el batch pasó a la v2 con el PR #39); el PR #37 cambió `config/model.json` a `version: "2"`
 (`max_high_risk_rate` 0.23) y el CD run 47994328066 desplegó con
 `CodeDeployDefault.LambdaCanary10Percent10Minutes`: deployment `d-XRDOSCY8N`, creado 00:30:53,
 **Succeeded** 00:40:56 (Lima), Lambda versión 17 -> 18, alarmas `api-5xx`, `lambda-errors` y
@@ -64,6 +64,21 @@ cuenta de las URIs de ECR (las capturas de terminal no lo contienen).
 00:39 50 10.0 % · 00:40 56 19.6 % · 00:41 545 15.6 % (100 % v2). Tráfico del cliente
 (`make traffic-live`, ~8 req/s): "min 10: v1=421 (90 %, alto 12 %) | v2=49 (10 %, alto 8 %) |
 errores 6" (*timeouts* del cliente durante el *cold start*; la alarma de 5xx siguió en OK).
+
+## Rollback por *cold start* y corrección verificada (08/12/2026)
+
+El CD del PR #39 abrió el canary `d-9RGTWNZ8N` (Lambda versión 19); el *cold start* produjo 5
+errores, la alarma `online-lambda-errors` lo detuvo y CodeDeploy hizo *rollback* (`d-WFOV4PZ8N`)
+a la versión 18 (postmortem en `docs/incidentes/2026-12-08-rollback-cold-start.md`). El PR #40
+agregó el hook `BeforeAllowTraffic` de pre-calentamiento; su primer despliegue, `d-XFC37409N`
+(02:00:19 -> 02:11:34 Lima, `LambdaCanary10Percent10Minutes`), terminó **Succeeded**: el hook
+tardó 73 s (02:00:20.796 -> 02:01:33.386) antes de mover tráfico y la métrica `Errors` del alias
+`live` fue 0 durante el canary.
+
+| # | Archivo | Qué muestra |
+|---|---|---|
+| 19 | `c11_hook_prewarm.png` | Salida resumida de `aws deploy get-deployment-target --deployment-id d-XFC37409N`, renderizada como imagen de terminal (matplotlib; no existe captura de pantalla): `BeforeAllowTraffic`, `AllowTraffic` y `AfterAllowTraffic` en Succeeded con sus horas, y 0 errores de Lambda en el alias `live`. |
+| 20 | `c11_codedeploy_historial.png` | Consola de CodeDeploy, *Deployment history*: `d-XRDOSCY8N` (promoción v1 -> v2), `d-9RGTWNZ8N` (Stopped), `d-WFOV4PZ8N` (Succeeded, evento "CodeDeploy rollback") y `d-XFC37409N` (en curso al capturar; luego Succeeded 02:11), sobre los despliegues desde el 02/12. No contiene ID de cuenta ni correo (la columna *Revision location* es un hash del AppSpec). |
 
 Opcional: video de respaldo de la demo (checklist en `docs/demo/GUION_DEMO.md` §6), enlazado en
 `docs/EVIDENCIAS.md`.

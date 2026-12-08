@@ -1,5 +1,5 @@
 {
-  "nota": "Ultimo entrenamiento local SIN DICTAMEN (guia del curso: resultado del requerimiento, riesgo de fuga), protocolo train/valid/test 60/20/20, calibracion sigmoid. PRODUCCION en AWS sigue sirviendo la version 1 del registry (HGB, test AUC 0.840, fijada en config/model.json); el nuevo modelo se registrara en AWS con train.yml y se promovera solo via canary. 'registry' y 'batch' corresponden al MLflow local de esta corrida.",
+  "nota": "Ultimo entrenamiento local SIN DICTAMEN (guia del curso: resultado del requerimiento, riesgo de fuga), protocolo train/valid/test 60/20/20, calibracion sigmoid. Este modelo es la version 2 del registry en AWS (registrada con train.yml, mismas metricas) y es la que sirven la API online y el batch desde el 08/12/2026 (config/model.json, promovida por canary); la v1 (HGB con DICTAMEN, test AUC 0.840) queda como historia. 'registry' y 'batch' corresponden al MLflow local de esta corrida.",
   "protocolo": "train/valid/test 60/20/20 estratificado; seleccion y calibracion con valid; test una sola vez",
   "data_version": "202408-e2bd96e2ac84",
   "n_rows": 56000,
