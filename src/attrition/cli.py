@@ -1,11 +1,12 @@
-"""CLI `attrition` (Typer): upload-raw, train, promote, score-batch, drift,
-simulate-drift, publish-features, serve."""
+"""CLI `attrition` (Typer): upload-raw, prepare-lotes, train, promote, score-batch, drift,
+evaluate-labels, monitor-lotes, simulate-drift, publish-features, serve."""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -71,8 +72,12 @@ def upload_raw(
         None, "--local-dir", help="Carpeta local (default: <local_root>/raw/<period>)"
     ),
     bucket: str | None = typer.Option(None, "--bucket", envvar="DATA_BUCKET"),
+    labels: bool = typer.Option(
+        False, "--labels", help="Subir tambien <local_root>/labels/<period>/etiquetas.csv"
+    ),
 ) -> None:
-    """Sube los archivos crudos locales a s3://<bucket>/raw/<period>/."""
+    """Sube los archivos crudos locales a s3://<bucket>/raw/<period>/ (y las etiquetas a
+    s3://<bucket>/labels/<period>/ con --labels)."""
     from attrition.io import sha256_bytes, upload_file
 
     cfg = _cfg()
@@ -90,7 +95,51 @@ def upload_raw(
         uri = f"s3://{bucket}/{cfg.data.raw_prefix}/{period}/{name}"
         upload_file(path, uri, region=cfg.aws.region)
         uploaded.append({"uri": uri, "sha256": sha256_bytes(path.read_bytes())})
+    if labels:
+        d = cfg.data
+        path = Path(d.local_root, d.labels_prefix, period, d.labels_file)
+        if not path.exists():
+            raise typer.BadParameter(f"no existe {path} (correr prepare-lotes)")
+        uri = f"s3://{bucket}/{d.labels_prefix}/{period}/{d.labels_file}"
+        upload_file(path, uri, region=cfg.aws.region)
+        uploaded.append({"uri": uri, "sha256": sha256_bytes(path.read_bytes())})
     _echo({"uploaded": uploaded})
+
+
+@app.command("prepare-lotes")
+def prepare_lotes_cmd(
+    lotes: list[Path] = typer.Argument(
+        ...,
+        help="Archivos Lote_*.xlsx (hojas Clientes, Requerimientos, Etiquetas)",
+        exists=True,
+        dir_okay=False,
+    ),
+    out_root: Path | None = typer.Option(
+        None, "--out-root", help="Raiz de salida (default: data.local_root)"
+    ),
+    force: bool = typer.Option(
+        False, "--force", help="Reemplazar archivos existentes con otro contenido"
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Salida JSON en vez de tabla"),
+) -> None:
+    """Separa los lotes Excel por CODMES en raw/<p>/oot_*.csv + labels/<p>/etiquetas.csv."""
+    from attrition.lotes import LoteSchemaError, prepare_lotes, summaries_to_dicts, summary_markdown
+
+    try:
+        summaries = prepare_lotes(_cfg(), list(lotes), root=out_root, force=force)
+    except (LoteSchemaError, FileExistsError) as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
+    if as_json:
+        _echo(summaries_to_dicts(summaries))
+        return
+    typer.echo(summary_markdown(summaries))
+    for s in summaries:
+        changed = {k: v for k, v in s.archivos.items() if v != "sin cambios"}
+        typer.echo(
+            f"{s.period}: "
+            + (", ".join(f"{v} {k}" for k, v in changed.items()) if changed else "sin cambios")
+        )
 
 
 @app.command()
@@ -159,6 +208,77 @@ def drift(period: str = typer.Option(..., "--period", "-p")) -> None:
     from attrition.batch import run_drift
 
     _echo(run_drift(_cfg(), period))
+
+
+def _parse_date(value: str | None) -> date:
+    if not value:
+        return date.today()
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise typer.BadParameter(f"fecha invalida '{value}' (formato YYYY-MM-DD)") from exc
+
+
+def _periods(value: str) -> list[str]:
+    out = [p.strip() for p in value.split(",") if p.strip()]
+    for p in out:
+        _check_period(p)
+    return out
+
+
+@app.command("evaluate-labels")
+def evaluate_labels(
+    period: str = typer.Option(..., "--period", "-p", help="Periodo puntuado yyyymm"),
+    eval_date: str | None = typer.Option(
+        None, "--eval-date", help="Solo etiquetas con FECHA_DISPONIBLE <= fecha (default: hoy)"
+    ),
+    control_period: str | None = typer.Option(
+        None, "--control-period", help="Periodo de control para comparar (p.ej. 202412)"
+    ),
+    log_mlflow: bool = typer.Option(False, "--mlflow/--no-mlflow", help="Registrar en MLflow"),
+) -> None:
+    """Une scores + etiquetas disponibles y calcula tasa observada vs prob. media, AUC, KS,
+    captura top 20 % y tasa por rango de antiguedad (JSON + markdown en monitoring/<p>/)."""
+    from attrition.labels import run_evaluate_labels
+
+    _check_period(period)
+    _check_period(control_period)
+    result = run_evaluate_labels(
+        _cfg(), period, _parse_date(eval_date), control_period, log_mlflow=log_mlflow
+    )
+    _echo(result)
+
+
+@app.command("monitor-lotes")
+def monitor_lotes(
+    periods: str = typer.Option(
+        "202409,202410,202411,202412,202501,202502", "--periods", help="Periodos a monitorear"
+    ),
+    reference_periods: str = typer.Option(
+        "202409,202410,202411", "--reference-periods", help="Referencia de la guia (sep-nov)"
+    ),
+    control_period: str = typer.Option("202412", "--control-period"),
+    eval_date: str | None = typer.Option(
+        None, "--eval-date", help="Fecha de evaluacion de etiquetas (default: hoy)"
+    ),
+    output_md: Path = typer.Option(
+        Path("docs/results/monitoreo_lotes.md"), "--output-md", help="Tabla consolidada"
+    ),
+    note: str = typer.Option("", "--note", help="Nota en el encabezado del reporte"),
+) -> None:
+    """score-batch + drift (ref. train 202408 y ref. sep-nov) + evaluate-labels por periodo y
+    tabla consolidada en markdown."""
+    from attrition.lotes_monitor import run_monitor_lotes, write_monitor_markdown
+
+    result = run_monitor_lotes(
+        _cfg(),
+        _periods(periods),
+        _periods(reference_periods),
+        _check_period(control_period) or control_period,
+        _parse_date(eval_date),
+    )
+    result["outputs"].append(write_monitor_markdown(result, output_md, note))
+    _echo({"rows": result["rows"], "outputs": result["outputs"]})
 
 
 @app.command("simulate-drift")

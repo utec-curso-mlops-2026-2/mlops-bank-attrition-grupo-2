@@ -13,6 +13,9 @@ se conoce en `P + 6`. El monitoreo se divide en dos capas:
 
 ---
 
+> Prueba con los lotes reales de la guia de drift (sep-2024 a feb-2025): ver
+> [`LOTES.md`](LOTES.md) y la tabla en [`../results/monitoreo_lotes.md`](../results/monitoreo_lotes.md).
+
 ## 1. Data drift (implementado)
 
 **Métrica:** Population Stability Index por variable (150 features de entrada al modelo) y sobre

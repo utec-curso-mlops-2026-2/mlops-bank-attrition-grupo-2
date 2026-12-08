@@ -192,6 +192,10 @@ Resources:
                   - !Sub
                     - "${BucketArn}/raw/*"
                     - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
+                  # etiquetas reales (attrition evaluate-labels / monitor-lotes)
+                  - !Sub
+                    - "${BucketArn}/labels/*"
+                    - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }
                   - !Sub
                     - "${BucketArn}/mlflow-artifacts/*"
                     - BucketArn: { "Fn::ImportValue": !Sub "${BaseStackName}-DataBucketArn" }

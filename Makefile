@@ -49,6 +49,7 @@ COMPOSE       ?= docker compose
         compose-batch cfn-lint shellcheck validate deploy-base deploy-mlflow deploy-batch \
         deploy-online deploy-feature-store deploy-all ecr-push outputs smoke-test traffic teardown \
         traffic-live demo-model canary-demo canary-watch canary-restore \
+        prepare-lotes evaluate-labels monitor-lotes upload-lote \
         teardown-all mlflow-stop mlflow-start clean
 
 help: ## Muestra esta ayuda
@@ -101,6 +102,24 @@ serve: ## API FastAPI local en :8000
 
 upload-raw: ## Sube data/raw/<PERIOD> a s3://<DATA_BUCKET>/raw/<PERIOD>/
 	./scripts/upload_raw.sh $(PERIOD) data/raw/$(PERIOD)
+
+##@ Lotes de la guia de drift (docs/monitoring/LOTES.md)
+LOTES_DIR     ?= ../data/archive
+EVAL_DATE     ?=
+CONTROL_PERIOD ?= 202412
+prepare-lotes: ## Lote_*.xlsx de LOTES_DIR -> data/raw/<p>/oot_*.csv + data/labels/<p>/etiquetas.csv
+	$(ATTRITION) --config $(CONFIG) prepare-lotes $(wildcard $(LOTES_DIR)/Lote_*.xlsx)
+
+evaluate-labels: ## Scores + etiquetas del PERIOD (EVAL_DATE=YYYY-MM-DD, CONTROL_PERIOD=202412)
+	$(ATTRITION) --config $(CONFIG) evaluate-labels --period $(PERIOD) \
+	  $(if $(EVAL_DATE),--eval-date $(EVAL_DATE),) --control-period $(CONTROL_PERIOD)
+
+monitor-lotes: ## score + drift + etiquetas de 202409..202502 -> docs/results/monitoreo_lotes.md
+	$(ATTRITION) --config $(CONFIG) monitor-lotes --control-period $(CONTROL_PERIOD) \
+	  $(if $(EVAL_DATE),--eval-date $(EVAL_DATE),)
+
+upload-lote: ## Sube raw + etiquetas de PERIOD a S3 (requiere DATA_BUCKET y credenciales AWS)
+	$(ATTRITION) --config $(CONFIG) upload-raw --period $(PERIOD) --labels
 
 ##@ Docker / local sin AWS
 docker-build: docker-build-batch docker-build-online ## Construye ambas imagenes (sin push)
