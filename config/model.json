@@ -1,6 +1,6 @@
 {
   "name": "bank-attrition",
-  "version": "1",
-  "max_high_risk_rate": 0.22,
+  "version": "2",
+  "max_high_risk_rate": 0.23,
   "min_predictions": 30
 }
