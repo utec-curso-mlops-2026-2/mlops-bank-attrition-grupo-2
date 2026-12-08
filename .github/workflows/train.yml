@@ -80,7 +80,7 @@ jobs:
 
       - name: Configure AWS credentials (OIDC)
         if: env.DATA_SOURCE == 's3'
-        uses: aws-actions/configure-aws-credentials@v5
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           role-session-name: gha-train-${{ github.run_id }}
