@@ -67,10 +67,10 @@ def run_monitor_lotes(
 ) -> dict[str, Any]:
     """Score + drift (dos referencias) + etiquetas para cada periodo. Devuelve filas + detalle."""
     from attrition.batch import load_drift_reference, output_base, run_drift, score_period
-    from attrition.registry import load_model_by_alias
+    from attrition.registry import load_serving_model
 
     if model is None:
-        model, model_meta = load_model_by_alias(cfg)
+        model, model_meta = load_serving_model(cfg)
     model_meta = model_meta or {}
     if train_reference is None:
         train_reference = load_drift_reference(model_meta["run_id"])
@@ -193,7 +193,7 @@ def render_monitor_markdown(result: dict[str, Any], title_note: str = "") -> str
         title_note,
         "",
         f"- Modelo: `{m.get('model_name')}` v{m.get('model_version')} "
-        f"(alias `{m.get('model_alias')}`, run `{m.get('run_id')}`), FIJO para todos los cortes.",
+        f"(`{m.get('model_uri')}`, run `{m.get('run_id')}`), FIJO para todos los cortes.",
         f"- Referencia de la guia: {', '.join(result['reference_periods'])} "
         f"(% provincia {_pct(result['pct_provincia_ref'])}, canal 2 media "
         f"{result['canal2_mean_ref']:.2f}). Control: {result['control_period']}.",

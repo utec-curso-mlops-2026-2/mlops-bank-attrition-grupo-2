@@ -312,9 +312,9 @@ def simulate_drift(
         )
         return
     from attrition.batch import load_drift_reference
-    from attrition.registry import load_model_by_alias
+    from attrition.registry import load_serving_model
 
-    model, meta = load_model_by_alias(cfg)
+    model, meta = load_serving_model(cfg)
     reference = load_drift_reference(meta["run_id"])
     rows = [
         compact(

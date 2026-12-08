@@ -276,8 +276,9 @@ def load_model_by_version(cfg: Settings, version: str) -> tuple[Any, dict[str, A
 
 
 def load_serving_model(cfg: Settings) -> tuple[Any, dict[str, Any]]:
-    """Loader de la API online: version fija (`registry.serving_version` / MODEL_VERSION) si
-    esta definida; si no, alias (`registry.serving_alias` / MODEL_ALIAS), compatible hacia atras."""
+    """Loader del modelo en produccion (API online y batch): version fija
+    (`registry.serving_version` / MODEL_VERSION) si esta definida; si no, alias
+    (`registry.serving_alias` / MODEL_ALIAS), compatible hacia atras."""
     if cfg.registry.serving_version:
         return load_model_by_version(cfg, cfg.registry.serving_version)
     return load_model_by_alias(cfg)

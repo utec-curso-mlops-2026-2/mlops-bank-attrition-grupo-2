@@ -247,7 +247,7 @@ def run_simulation(
     `<monitoring_prefix>/simulations/<period>/<scenario>/` (local o S3)."""
     from attrition.batch import load_drift_reference, output_base
     from attrition.data import load_raw
-    from attrition.registry import load_model_by_alias
+    from attrition.registry import load_serving_model
     from attrition.tracking import base_tags, setup_mlflow
 
     if scenario not in SCENARIOS:
@@ -255,7 +255,7 @@ def run_simulation(
     t0 = time.perf_counter()
     setup_mlflow(cfg)
     if model is None:
-        model, model_meta = load_model_by_alias(cfg)
+        model, model_meta = load_serving_model(cfg)
     model_meta = model_meta or {}
 
     if scenario in CONCEPT_SCENARIOS:

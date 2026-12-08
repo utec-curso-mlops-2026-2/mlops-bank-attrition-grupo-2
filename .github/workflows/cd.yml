@@ -154,27 +154,10 @@ jobs:
           done
           exit "$missing"
 
-      - name: Deploy batch stack
-        if: env.DEPLOY_BATCH == 'true'
-        run: |
-          aws cloudformation deploy \
-            --stack-name "$BATCH_STACK" \
-            --template-file infra/cloudformation/batch.yaml \
-            --role-arn "$CFN_ROLE_ARN" \
-            --capabilities CAPABILITY_IAM \
-            --no-fail-on-empty-changeset \
-            --parameter-overrides \
-              ProjectName="$PROJECT_NAME" Env="$ENV_NAME" \
-              BaseStackName="$BASE_STACK" MlflowStackName="$MLFLOW_STACK" \
-              ImageTag="$IMAGE_TAG" VpcId="$VPC_ID" SubnetIds="$SUBNET_IDS" \
-              ModelName="$MODEL_NAME" ModelAlias="$MODEL_ALIAS" ScheduleState="$BATCH_SCHEDULE_STATE" \
-            --tags Project="$PROJECT_NAME" Env="$ENV_NAME" GitSha="$IMAGE_TAG"
-
-      - name: Deploy online stack
-        if: env.DEPLOY_ONLINE == 'true'
+      - name: Read model config
         run: |
           # Fuente de verdad del modelo en produccion: config/model.json (se cambia por PR).
-          # Cambiar la version publica una Lambda Version nueva -> canary de CodeDeploy.
+          # La MISMA version la usan la API online (canary) y el batch (proxima ejecucion).
           MODEL_NAME="$(jq -er '.name' config/model.json)"
           MODEL_VERSION="$(jq -er '.version | tostring' config/model.json)"
           if [[ ! "$MODEL_VERSION" =~ ^[0-9]+$ ]]; then
@@ -190,7 +173,38 @@ jobs:
           if [[ ! "$MIN_PREDICTIONS" =~ ^[1-9][0-9]*$ ]]; then
             echo "::error::config/model.json: min_predictions invalido '${MIN_PREDICTIONS}' (entero >= 1)"; exit 1
           fi
-          echo "Modelo online: models:/${MODEL_NAME}/${MODEL_VERSION} (max_high_risk_rate=${MAX_HIGH_RISK_RATE}, min_predictions=${MIN_PREDICTIONS})"
+          {
+            echo "MODEL_NAME=${MODEL_NAME}"
+            echo "MODEL_VERSION=${MODEL_VERSION}"
+            echo "MAX_HIGH_RISK_RATE=${MAX_HIGH_RISK_RATE}"
+            echo "MIN_PREDICTIONS=${MIN_PREDICTIONS}"
+          } >> "$GITHUB_ENV"
+          echo "Modelo en produccion (online + batch): models:/${MODEL_NAME}/${MODEL_VERSION} (max_high_risk_rate=${MAX_HIGH_RISK_RATE}, min_predictions=${MIN_PREDICTIONS})"
+
+      - name: Deploy batch stack
+        if: env.DEPLOY_BATCH == 'true'
+        run: |
+          # Sin canary: el batch es offline, la proxima ejecucion (programada o manual) usa la
+          # version nueva. Rollback = revertir el PR de config/model.json.
+          aws cloudformation deploy \
+            --stack-name "$BATCH_STACK" \
+            --template-file infra/cloudformation/batch.yaml \
+            --role-arn "$CFN_ROLE_ARN" \
+            --capabilities CAPABILITY_IAM \
+            --no-fail-on-empty-changeset \
+            --parameter-overrides \
+              ProjectName="$PROJECT_NAME" Env="$ENV_NAME" \
+              BaseStackName="$BASE_STACK" MlflowStackName="$MLFLOW_STACK" \
+              ImageTag="$IMAGE_TAG" VpcId="$VPC_ID" SubnetIds="$SUBNET_IDS" \
+              ModelName="$MODEL_NAME" ModelVersion="$MODEL_VERSION" ModelAlias="$MODEL_ALIAS" \
+              ScheduleState="$BATCH_SCHEDULE_STATE" \
+            --tags Project="$PROJECT_NAME" Env="$ENV_NAME" GitSha="$IMAGE_TAG"
+
+      - name: Deploy online stack
+        if: env.DEPLOY_ONLINE == 'true'
+        run: |
+          # MODEL_NAME/MODEL_VERSION/compuerta vienen de config/model.json (paso "Read model config").
+          # Cambiar la version publica una Lambda Version nueva -> canary de CodeDeploy.
           aws cloudformation deploy \
             --stack-name "$ONLINE_STACK" \
             --template-file infra/cloudformation/online.yaml \
@@ -235,7 +249,8 @@ jobs:
             echo "- Imagen: \`${IMAGE_TAG}\`"
             echo "- Batch stack: \`${BATCH_STACK}\` (desplegado: ${DEPLOY_BATCH})"
             echo "- Online stack: \`${ONLINE_STACK}\` (desplegado: ${DEPLOY_ONLINE}, estrategia ${ONLINE_DEPLOYMENT_PREFERENCE})"
-            echo "- Modelo online: \`$(jq -r '"models:/\(.name)/\(.version)"' config/model.json)\` (config/model.json)"
+            echo "- Modelo online: \`models:/${MODEL_NAME}/${MODEL_VERSION}\` (config/model.json, canary)"
+            echo "- Modelo batch: \`models:/${MODEL_NAME}/${MODEL_VERSION}\` (config/model.json, desplegado: ${DEPLOY_BATCH}; aplica desde la proxima ejecucion)"
             echo "- Compuerta de calidad del canary: \`$(jq -r '"max_high_risk_rate=\(.max_high_risk_rate // 0.22), min_predictions=\(.min_predictions // 30)"' config/model.json)\` (alarma ModelHighRiskAlarm)"
             echo "- API: ${API_URL:-n/a}"
           } >> "$GITHUB_STEP_SUMMARY"

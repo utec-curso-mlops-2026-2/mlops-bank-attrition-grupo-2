@@ -27,7 +27,7 @@ Resultados de la corrida local: [`docs/results/monitoreo_lotes.md`](../results/m
 | Paso de la guía | Comando | Salida |
 |---|---|---|
 | Preparar una predicción por cliente (Clientes + Requerimientos del mes de corte y los 5 anteriores, ceros si no hay eventos) | `attrition prepare-lotes Lote_*.xlsx` (`make prepare-lotes LOTES_DIR=...`) y luego `attrition score-batch --period <p>` | `data/raw/<p>/oot_*.csv`, `data/labels/<p>/etiquetas.csv`; scores en `outputs/scores/<p>/` (o S3) |
-| Modelo fijo, guardar probabilidad por cliente y corte | `score-batch` siempre usa `models:/bank-attrition@champion` (no reentrena) | `scores_<p>.csv/.parquet` (`probabilidad_fuga`, `segmento_riesgo`, `version_modelo`) |
+| Modelo fijo, guardar probabilidad por cliente y corte | `score-batch` usa la versión fija `MODEL_VERSION` (en AWS = `config/model.json`, la misma que la API; `models:/bank-attrition/<v>`) o, si está vacía (local), `@champion`; no reentrena | `scores_<p>.csv/.parquet` (`probabilidad_fuga`, `segmento_riesgo`, `version_modelo`) |
 | Referencia de entradas = sep-nov | `attrition monitor-lotes --reference-periods 202409,202410,202411` construye el perfil PSI de sep-nov (mismos bins que el de entrenamiento) | `monitoring/<p>/drift_psi_ref_sep_nov_<p>.csv` |
 | Diciembre (control): aplicar umbrales y registrar alertas | `monitor-lotes --control-period 202412` (semáforo PSI `monitoring.psi_thresholds`: < 0,10 estable, 0,10-0,25 alerta, > 0,25 crítico) | fila 202412 de la tabla consolidada |
 | Ene-feb (cambio): Δ % provincia en pp; canal 2 vs referencia con KS o PSI | `monitor-lotes` calcula Δ pp de `FLAG_LIMA_PROVINCIA` (sobre clientes con dato), PSI y KS (`scipy.stats.ks_2samp`) de `NRO_ACCES_CANAL2_MENOS0` | columnas "Δ pp vs ref", "PSI canal 2", "KS canal 2" |
@@ -71,7 +71,10 @@ contenido (protege `data/raw/202408/`; usar `--force` para reemplazar).
 
 Requiere credenciales AWS y el bucket del stack base. Después del merge, el CD publica la imagen
 batch con estos comandos y redeploya el stack batch (el rol de la tarea ahora puede leer
-`labels/*`).
+`labels/*`). La tarea ECS trae `MODEL_VERSION` (= `"version"` de `config/model.json`, la misma de
+la API online), así que todos los cortes se puntúan con esa versión fija y el drift se compara con
+la referencia de su run de entrenamiento; `version_modelo` en los scores y `model_version` /
+`reference_run_id` en `drift_summary_<p>.json` lo evidencian.
 
 ```bash
 export DATA_BUCKET=utec-bank-attrition-prod-data-<ACCOUNT_ID>
@@ -104,7 +107,8 @@ dispara (si `CLOUDWATCH_METRICS_ENABLED=true` en la tarea).
 ## 6. Desviaciones conocidas respecto de la guía
 
 1. **Referencia del drift productivo = entrenamiento 202408**, no sep-nov. `score-batch`/`drift`
-   comparan contra `drift_reference.json` del run del modelo (es lo que alimenta CloudWatch).
+   comparan contra `drift_reference.json` del run de entrenamiento de la versión servida
+   (`MODEL_VERSION`; es lo que alimenta CloudWatch).
    La referencia sep-nov que pide la guía se calcula aparte en `monitor-lotes`, con los mismos
    bins; la tabla reporta **ambas**.
 2. **`DICTAMEN` se usa en las features** (`req_n_dictamen_*`, `req_n_reclamo_no_procede`) y la guía

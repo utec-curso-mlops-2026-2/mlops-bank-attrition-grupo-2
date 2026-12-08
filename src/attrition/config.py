@@ -153,8 +153,8 @@ class RegistryConfig(_Base):
     challenger_alias: str = "challenger"
     champion_alias: str = "champion"
     serving_alias: str = "champion"
-    # Version fija del registry para la API online (env MODEL_VERSION, la inyecta el CD desde
-    # config/model.json). Vacio/None = se usa `serving_alias` (comportamiento anterior).
+    # Version fija del registry para la API online Y el batch (env MODEL_VERSION, la inyecta el
+    # CD desde config/model.json). Vacio/None = se usa `serving_alias` (comportamiento anterior).
     serving_version: str | None = None
     auto_promote: bool = True
     gate: GateConfig = Field(default_factory=GateConfig)

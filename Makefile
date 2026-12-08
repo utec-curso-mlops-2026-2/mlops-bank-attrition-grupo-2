@@ -169,8 +169,9 @@ deploy-mlflow: ## Stack MLflow en EC2 (infra/parameters/mlflow.json)
 	  --parameter-overrides file://$(TMP_DIR)/cfn-mlflow.json --tags $(CFN_TAGS)
 	@$(MAKE) --no-print-directory outputs STACK=$(MLFLOW_STACK)
 
-deploy-batch: ## Stack batch ECS + Scheduler (IMAGE_TAG debe existir en ECR)
-	$(PYTHON) scripts/cfn_params.py $(PARAMS_DIR)/batch.json ImageTag=$(IMAGE_TAG) \
+deploy-batch: ## Stack batch ECS + Scheduler (IMAGE_TAG debe existir en ECR; modelo = config/model.json)
+	@echo "Modelo batch: $(MODEL_VERSION) (config/model.json; misma version que la API online)"
+	$(PYTHON) scripts/cfn_params.py $(PARAMS_DIR)/batch.json ImageTag=$(IMAGE_TAG) ModelVersion=$(MODEL_VERSION) \
 	  BaseStackName=$(BASE_STACK) MlflowStackName=$(MLFLOW_STACK) > $(TMP_DIR)/cfn-batch.json
 	$(AWS) cloudformation deploy --stack-name $(BATCH_STACK) --template-file $(CFN_DIR)/batch.yaml \
 	  --capabilities CAPABILITY_IAM --no-fail-on-empty-changeset $(ROLE_FLAG) \
