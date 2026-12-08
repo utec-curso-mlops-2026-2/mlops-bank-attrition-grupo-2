@@ -39,9 +39,11 @@ base histórica fugó en los 6 meses siguientes). El negocio consume el modelo d
 
 **Resultados del último entrenamiento (protocolo train/valid/test 60/20/20, sin DICTAMEN:
 `lightgbm_optuna` elegido por AUC en valid = 0.838 y calibrado con Platt sobre valid; el test de
-11 200 clientes se evalúa una sola vez). En AWS sigue sirviendo `bank-attrition` v1 `@champion` =
-HistGradientBoosting (AUC test 0.840, KS 0.516), fijada en `config/model.json` hasta que la nueva
-versión pase el canary:**
+11 200 clientes se evalúa una sola vez). Desde el 08/12/2026 la API online sirve `bank-attrition`
+v2 (este modelo, entrenado en AWS con `train.yml`; mismas métricas que la corrida local), fijada en
+`config/model.json` y promovida por canary (deployment `d-XRDOSCY8N`, ver
+[`docs/evidencias/README.md`](docs/evidencias/README.md)); reemplazó a la v1 = HistGradientBoosting
+con DICTAMEN (AUC test 0.840). El batch carga `@champion`, que sigue en v1 hasta mover el alias:**
 
 | AUC | Gini | KS | Lift top 10 % | Captura top 10 % | Captura top 20 % | Precisión top 20 % | ECE |
 |---|---|---|---|---|---|---|---|

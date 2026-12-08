@@ -165,10 +165,11 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
 
 ## 6. Resultados reales (corrida local, `attrition train --tune`)
 
-> **Ultimo entrenamiento (protocolo train/valid/test, SIN DICTAMEN)**, MLflow local. **Produccion
-> en AWS sigue sirviendo `bank-attrition` v1 `@champion` = HistGradientBoosting (AUC test 0.840,
-> entrenada con DICTAMEN)**, fijada en `config/model.json`; el modelo nuevo se registra en AWS con
-> `train.yml` y solo reemplaza a la v1 via canary (PR que cambia `config/model.json`).
+> **Ultimo entrenamiento (protocolo train/valid/test, SIN DICTAMEN)**, MLflow local. En AWS,
+> `train.yml` (run 47991870942) lo registro como `bank-attrition` **v2** `@challenger` con las mismas
+> metricas, y desde el 08/12/2026 **la API online sirve v2** (PR #37 a `config/model.json`, canary
+> `d-XRDOSCY8N` promovido). El batch carga `@champion`, que **sigue en v1** = HistGradientBoosting
+> con DICTAMEN (AUC test 0.840) hasta mover el alias (`train.yml` corrio con `promote=false`).
 
 Datos: 56,000 clientes train (tasa de fuga 15.46%), split estratificado 60/20/20 (seed 42):
 33,600 train / 11,200 valid / 11,200 test (el mismo test que el split historico 80/20); 144
