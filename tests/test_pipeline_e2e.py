@@ -59,7 +59,7 @@ def test_training_summary(trained):
     assert summary["best_model"] == best_valid
     assert summary["selection_reason"].startswith("max valid_auc")
     final = summary["final"]
-    assert final["model"] == summary["best_model"] and final["calibration"] == "isotonic"
+    assert final["model"] == summary["best_model"] and final["calibration"] == "sigmoid"
     fm = final["metrics"]
     assert {"test_auc", "test_ks", "test_capture_top20", "test_precision_top20"} <= set(fm)
     assert {"test_brier", "test_ece", "test_brier_raw", "test_ece_raw"} <= set(fm)
@@ -76,7 +76,7 @@ def test_registered_model_is_calibrated(trained):
     assert meta["run_id"] == summary["final"]["run_id"]
     client = get_client(cfg)
     mv = client.get_model_version(cfg.registry.model_name, meta["model_version"])
-    assert mv.tags["calibration"] == "isotonic" and "test_ece" in mv.tags
+    assert mv.tags["calibration"] == "sigmoid" and "test_ece" in mv.tags
 
 
 def test_registry_aliases_and_load(trained):

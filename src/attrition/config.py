@@ -116,7 +116,7 @@ class CalibrationConfig(_Base):
     """Calibracion del modelo elegido sobre valid (los segmentos usan umbrales absolutos)."""
 
     enabled: bool = True
-    method: Literal["isotonic", "sigmoid"] = "isotonic"
+    method: Literal["isotonic", "sigmoid"] = "sigmoid"  # Platt: sin empates en el corte top k
 
 
 class TuningConfig(_Base):

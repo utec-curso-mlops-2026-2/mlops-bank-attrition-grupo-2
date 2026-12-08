@@ -120,7 +120,10 @@ calibration:
   # Los segmentos alto/medio usan umbrales ABSOLUTOS de probabilidad (scoring.segments): el modelo
   # elegido se calibra con valid para que "0.35" signifique ~35 % de fuga real.
   enabled: true
-  method: isotonic          # isotonic | sigmoid (Platt). valid tiene ~11k filas: isotonic es estable
+  # sigmoid (Platt): mapeo monotono ESTRICTO -> conserva el ranking (AUC/KS) y no crea empates.
+  # isotonic es escalonada: muchos clientes comparten score y el corte top 20 % deja de ser
+  # exacto (empates en el umbral). Con ~11k filas en valid Platt calibra igual de bien (ECE).
+  method: sigmoid           # sigmoid (Platt) | isotonic
 
 tuning:
   enabled: false            # bonus: Optuna (nested runs). Activar con --tune o aqui

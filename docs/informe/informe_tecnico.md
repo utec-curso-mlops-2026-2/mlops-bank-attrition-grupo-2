@@ -132,40 +132,48 @@ OOT. Rutas, semillas, hiperparámetros, umbrales y espacio de búsqueda viven en
 `AUC_train - AUC_valid <= 0.05`. **El test (20 %) es intocable:** no interviene en la selección
 ni en la calibración; se evalúa una sola vez con el modelo final, para reportar y para la
 compuerta del registry. **Calibración:** los segmentos alto/medio usan umbrales absolutos de
-probabilidad (0.35 / 0.15), así que el modelo elegido se calibra con regresión isotónica sobre
+probabilidad (0.35 / 0.15), así que el modelo elegido se calibra con Platt (sigmoide) sobre
 valid y se verifica en test (Brier, ECE y tasa real por segmento; la compuerta exige
 ECE <= 0.05). **Métricas de negocio:** precisión, recall, F1 y matriz de confusión se miden al
 contactar el top 20 % de mayor riesgo (la acción comercial real), en lugar del umbral 0.5, que
 no tenía sentido con una tasa de fuga de ~15 %.
 
-## 4.2 Resultados (selección por AUC CV en train; métricas en test, 11 200 clientes)
+## 4.2 Resultados (último entrenamiento, protocolo train/valid/test; test de 11 200 clientes)
 
-| Modelo | AUC train | AUC CV | AUC test | Gap (train-test) | Gini | KS | Lift top 10 % | Captura top 10 % | Captura top 20 % |
-|---|---|---|---|---|---|---|---|---|---|
-| Regresión logística | 0.801 | 0.795 | 0.797 | 0.004 | 0.593 | 0.447 | 3.51 | 35.1 % | 54.7 % |
-| Random Forest | 0.851 | 0.822 | 0.824 | 0.026 | 0.649 | 0.498 | 3.68 | 36.8 % | 57.2 % |
-| LightGBM | 0.864 | 0.834 | 0.839 | 0.025 | 0.678 | 0.515 | 3.95 | 39.5 % | 59.6 % |
-| **HistGradientBoosting (producción, v1)** | 0.879 | 0.833 | **0.840** | 0.040 | **0.680** | **0.516** | **4.01** | **40.1 %** | **60.2 %** |
-| LightGBM + Optuna (último entrenamiento, seleccionado por CV) | 0.886 | **0.837** | 0.842 | 0.044 | 0.683 | 0.516 | 4.05 | 40.5 % | 60.4 % |
+Split 33 600 / 11 200 / 11 200. Selección por AUC en valid; el test se evalúa una sola vez.
 
-**Modelo en producción:** en el Model Registry del tracking server de AWS está registrado
-`bank-attrition` **v1 `@champion` = HistGradientBoosting** (AUC test 0.8398, KS 0.516, lift top
-10 % 4.0). Es el modelo que cargan el batch y la API (ver logs y respuestas en el anexo). La v1 se
-eligió con el criterio anterior (test); con el criterio corregido el último entrenamiento elige
-LightGBM + Optuna (AUC CV 0.837, test 0.842), que aún no está registrado en AWS. Las diferencias
-de AUC CV entre los tres mejores modelos (~0.003) están dentro de la desviación entre folds
-(~0.004-0.005), por lo que la elección no cambia materialmente el desempeño. Las cifras de esta
-tabla se obtuvieron con el protocolo anterior (split 80/20 y selección por CV). Desde la
-versión 1.3 del pipeline, cada entrenamiento usa el protocolo de §4.1: selección y calibración
-en valid y una sola evaluación en el mismo test de 11 200 clientes. Ese entrenamiento registra
-además la precisión en el top 20 %, el Brier, el ECE y la tasa real por segmento.
+| Modelo | AUC train | AUC valid | Gap (train-valid) | KS valid | Captura top 20 % (valid) |
+|------------------------------------|----------|----------|--------------------------|----------|--------------|
+| Regresión logística | 0.801 | 0.797 | 0.004 | 0.462 | 54.5 % |
+| Random Forest | 0.851 | 0.822 | 0.029 | 0.505 | 57.3 % |
+| LightGBM | 0.870 | 0.836 | 0.033 | 0.516 | 59.7 % |
+| HistGradientBoosting | 0.896 | 0.836 | 0.060 (> 0.05: descartado) | 0.518 | 59.9 % |
+| **LightGBM + Optuna (seleccionado)** | 0.874 | **0.838** | 0.036 | 0.519 | 60.5 % |
 
-**Optuna (bonus B1).** En la experimentación, Optuna mejoró el AUC de validación cruzada de
-LightGBM de 0.8343 a 0.8369 (la mejora se mide en CV, no en test); en el test reservado el
-modelo obtiene 0.842 frente a 0.840 del champion, una diferencia de 0.002 AUC inferior al ruido
-esperado entre particiones. Registrarlo en AWS como `@challenger` y
-pasarlo por la compuerta es el siguiente paso. Conclusión: el *feature engineering* aportó más
-que el *tuning*, algo habitual en datos tabulares. Las variables más importantes son rango de
+**Modelo final en test** (LightGBM + Optuna calibrado): AUC **0.839**, Gini 0.679, KS 0.512,
+lift top 10 % 4.03 (captura 40.3 %), captura top 20 % **59.4 %**; al contactar el top 20 %:
+precisión 0.459, recall 0.594, F1 0.518 (corte de score 0.259, exactamente 20.0 % del test).
+Calibración: ECE 0.0104 -> **0.0077**, Brier 0.0969 -> 0.0967. Tasa real de fuga por segmento en
+test: alto (13.0 % de clientes) **56.3 %**, medio (20.2 %) 22.1 %, bajo (66.8 %) 5.5 %: los
+umbrales absolutos ordenan bien el riesgo. Se usa Platt y no regresión isotónica porque esta
+última es escalonada: dejaba solo 65 scores distintos y 483 clientes empatados en el corte, con un
+"top 20 %" que en realidad era el 22 % (con Platt, 11 067 scores distintos y AUC 0.839 vs 0.838).
+**El modelo final se entrena con el 60 %** y no se reajusta con train+valid: el calibrador debe
+ajustarse con datos que el modelo no vio; el costo medido es ~0.002 AUC (0.839 vs 0.842 de la
+corrida 80/20 anterior).
+
+**Modelo en producción:** en el Model Registry de AWS sigue `bank-attrition` **v1 `@champion` =
+HistGradientBoosting** (AUC test 0.8398, KS 0.516, lift top 10 % 4.0), fijada en
+`config/model.json`; es la que cargan el batch y la API (ver anexo). Las cifras de arriba son del
+último entrenamiento y ese modelo no se registra ni promueve en AWS antes de la presentación. La
+corrección del sesgo de selección surgió en revisión de pares: la v1 se eligió por AUC en test;
+#25 pasó a elegir por CV sobre train y #28 (alexrc1025) a un split de validación dedicado que
+además sirve para calibrar.
+
+**Optuna (bonus B1).** Optimiza AUC por CV 3-fold solo sobre train (15 trials, runs anidados):
+0.8321 -> 0.8333 (+0.0012); en valid, 0.8361 -> 0.8376 (+0.0015). La mejora es menor que la
+diferencia entre algoritmos: el *feature engineering* aportó más que el *tuning*, algo habitual
+en datos tabulares. Las variables más importantes son rango de
 ingreso, edad, tendencia del uso de canales (último mes vs. promedio, pendiente), rango de saldo
 pasivo y antigüedad.
 

@@ -103,7 +103,7 @@ sequenceDiagram
         TR->>MF: run hijo: params, métricas train/valid, ROC, importancia, matriz de confusión top 20 %
     end
     TR->>TR: selección: max valid_auc con train_auc - valid_auc <= 0.05 (el test no participa)
-    TR->>TR: calibración isotónica del elegido sobre valid (umbrales absolutos de segmento)
+    TR->>TR: calibración Platt (sigmoide) del elegido sobre valid (umbrales absolutos de segmento)
     TR->>MF: run final-<modelo>: única evaluación en test (AUC, KS, top 20 %, Brier/ECE, tasa por segmento), MLflow Model calibrado (signature + input_example + requirements) y drift_reference.json
     TR->>MF: run padre: tabla comparativa, motivo de selección, stats del score OOT
     TR->>RG: nueva versión N + alias @challenger

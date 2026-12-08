@@ -77,7 +77,7 @@ capturar. "Local" = ya se puede capturar con la corrida local; "AWS" = requiere 
 - [ ] Ensayar respuestas sobre todos los componentes (incluido por qué trunk-based y no gitflow).
 
 ## Bonus
-- **B1 Optuna:** [ ] MLflow con el run `optuna-lightgbm` y trials anidados; mejora CV 0.8343 -> 0.8369 y test +0.0026. *Local/AWS*
+- **B1 Optuna:** [ ] MLflow con el run `optuna-lightgbm` y trials anidados; mejora CV (train) 0.8321 -> 0.8333 y valid +0.0015 (protocolo train/valid/test). *Local/AWS*
 - **B2 Reentrenamiento continuo:** [ ] Variable `RETRAIN_ENABLED=true` + una ejecución por `schedule` de `train.yml` (o captura del cron) + job `promote` mostrando champion antes/después. *GitHub*
 - **B3 Monitoreo automatizado:** [ ] Alarma `psi-drift` en ALARM tras `simulate-drift --publish-cloudwatch` y email SNS recibido; [ ] tabla de `simulate-drift -s all`; [ ] reporte HTML simulado (`monitoring/simulations/202408/combined/`). *AWS/Local*
 
