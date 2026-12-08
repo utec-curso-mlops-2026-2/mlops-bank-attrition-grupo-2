@@ -45,6 +45,9 @@ class DataConfig(_Base):
     period_col: str = "CODMES"
     target_col: str = "ATTRITION"
     codmes_aliases: dict[int, int] = Field(default_factory=dict)
+    # Etiquetas reales (llegan despues del scoring): <local_root|s3>/<labels_prefix>/<yyyymm>/<file>
+    labels_prefix: str = "labels"
+    labels_file: str = "etiquetas.csv"
 
     @model_validator(mode="after")
     def _check_bucket(self) -> DataConfig:
@@ -194,6 +197,12 @@ class PerformanceConfig(_Base):
     max_auc_drop: float = Field(0.05, ge=0)
     max_ks_drop: float = Field(0.08, ge=0)
     min_capture_top20: float = Field(0.50, gt=0, lt=1)
+    # |tasa observada - probabilidad media predicha| maxima aceptable (modelo calibrado)
+    max_calibration_gap: float = Field(0.05, ge=0)
+    # Tasa de fuga por rango de antiguedad: diferencia maxima vs el periodo de control
+    tenure_col: str = "ANTIGUEDAD"
+    tenure_bands: list[float] = Field(default_factory=lambda: [1, 3, 6, 11])
+    max_tenure_rate_diff: float = Field(0.10, ge=0)
 
 
 class MonitoringConfig(_Base):

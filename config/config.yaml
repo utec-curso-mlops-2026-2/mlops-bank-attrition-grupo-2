@@ -35,6 +35,11 @@ data:
   # diccionario de datos el mes de referencia (_MENOS0) es 202408.
   codmes_aliases:
     201208: 202408
+  # Etiquetas reales por periodo (attrition prepare-lotes / evaluate-labels):
+  # <local_root|s3://bucket>/labels/<yyyymm>/etiquetas.csv (ID_CORRELATIVO, CODMES, ATTRITION,
+  # FECHA_DISPONIBLE). Solo se usan las filas con FECHA_DISPONIBLE <= fecha de evaluacion.
+  labels_prefix: labels
+  labels_file: etiquetas.csv
 
 features:
   window_months: 6          # _MENOS0 .. _MENOS5
@@ -189,6 +194,10 @@ monitoring:
     max_auc_drop: 0.05                # caida de AUC vs test del modelo => reentrenar
     max_ks_drop: 0.08
     min_capture_top20: 0.50           # % de fugas capturadas en el top 20% minimo aceptable
+    max_calibration_gap: 0.05         # |tasa observada - prob. media predicha| (modelo calibrado)
+    tenure_col: ANTIGUEDAD            # rangos: [0,1) [1,3) [3,6) [6,11) [11,+) + sin dato
+    tenure_bands: [1, 3, 6, 11]
+    max_tenure_rate_diff: 0.10        # tasa de fuga por rango vs periodo de control (abs.)
 
 feature_store:
   enabled: false                      # override: FEATURE_STORE_ENABLED

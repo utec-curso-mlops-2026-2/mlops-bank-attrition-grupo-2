@@ -25,6 +25,8 @@ dependencies = [
 [project.optional-dependencies]
 serve = ["fastapi", "uvicorn", "mangum"]
 tune = ["optuna"]
+# attrition prepare-lotes (lee los lotes .xlsx de la guia de drift)
+lotes = ["openpyxl"]
 dev = ["pytest", "pytest-cov", "ruff", "httpx", "fastapi", "uvicorn", "mangum", "optuna", "openpyxl"]
 
 [project.scripts]

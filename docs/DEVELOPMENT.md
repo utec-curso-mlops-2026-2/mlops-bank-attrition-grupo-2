@@ -52,7 +52,10 @@ Todas las salidas por stdout son JSON; los logs son JSON por linea (CloudWatch f
 
 | Comando | Flags | Efecto | Exit |
 |---|---|---|---|
-| `upload-raw` | `--period/-p` (req), `--local-dir`, `--bucket` (o `DATA_BUCKET`) | Sube los archivos de `data.files` + `extra_upload_files` a `s3://<bucket>/raw/<period>/` | 0; !=0 si falta bucket |
+| `upload-raw` | `--period/-p` (req), `--local-dir`, `--bucket` (o `DATA_BUCKET`), `--labels` | Sube los archivos de `data.files` + `extra_upload_files` a `s3://<bucket>/raw/<period>/` (y `labels/<period>/etiquetas.csv` con `--labels`) | 0; !=0 si falta bucket |
+| `prepare-lotes` | `LOTES...` (xlsx), `--out-root` (default `data.local_root`), `--force`, `--json` | Separa los lotes Excel de la guia de drift por CODMES: `raw/<p>/oot_*.csv` + `labels/<p>/etiquetas.csv`; valida esquema; idempotente (ver `docs/monitoring/LOTES.md`) | 0; 1 si el esquema es invalido o un archivo existente difiere sin `--force` |
+| `evaluate-labels` | `--period/-p` (req), `--eval-date YYYY-MM-DD` (default hoy), `--control-period`, `--mlflow/--no-mlflow` | Scores + etiquetas con `FECHA_DISPONIBLE <= eval-date`: tasa observada vs prob. media, AUC, KS, captura top 20 %, tasa por rango de antiguedad (+ comparacion vs control). Escribe `monitoring/<p>/evaluacion_etiquetas_<p>.{json,md}` | 0 |
+| `monitor-lotes` | `--periods`, `--reference-periods` (def 202409-202411), `--control-period` (def 202412), `--eval-date`, `--output-md`, `--note` | score-batch + drift (ref. train y ref. sep-nov) + KS canal 2 + % provincia + evaluate-labels por periodo; tabla consolidada en `docs/results/monitoreo_lotes.md` | 0 |
 | `train` | `--tune/--no-tune` (default config `tuning.enabled`), `--register/--no-register`, `--summary-path` (default `outputs/train_summary.json`), `--period/-p YYYYMM` (o `TRAIN_PERIOD`; default `data.train_period`), `--auto-promote/--no-auto-promote` (default `registry.auto_promote`) | Run padre + hijos por modelo, seleccion, OOT stats, registro `@challenger`, promocion `@champion` si `registry.auto_promote` | 0 |
 | `promote` | `--version`, `--force` | Compuerta (auc_min, ks_min, gap) + compara vs champion en `gate.metric`; mueve alias `champion` | 0; 1 si no hay challenger |
 | `score-batch` | `--period/-p` (req), `--skip-drift` | Carga `models:/<name>@<MODEL_ALIAS>`, puntua OOT del periodo, escribe scores, corre drift | 0 |
