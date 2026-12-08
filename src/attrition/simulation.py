@@ -32,7 +32,7 @@ import pandas as pd
 
 from attrition import io
 from attrition.config import Settings
-from attrition.features import build_features, get_target, series_columns
+from attrition.features import get_target, model_features, series_columns
 from attrition.logging_utils import get_logger
 from attrition.metrics import evaluate
 from attrition.monitoring import drift_report, publish_cloudwatch, render_html
@@ -189,10 +189,10 @@ def simulate_data_drift(
     raw: Any,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     cli, req = perturb_raw(raw.clientes, raw.requerimientos, scenario, intensity, cfg, seed)
-    X = build_features(cli, req, cfg.features, cfg.data)
+    X = model_features(cli, req, cfg.features, cfg.data, model)
     prob = model.predict_proba(X)[:, 1]
     base_prob = model.predict_proba(
-        build_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data)
+        model_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data, model)
     )[:, 1]
     table, summary = drift_report(reference, X, prob, cfg.monitoring)
     summary["score_mean_base"] = round(float(np.mean(base_prob)), 6)
@@ -208,7 +208,7 @@ def simulate_concept_drift(
     from attrition.data import load_raw
 
     raw = load_raw(cfg, "train", cfg.data.train_period)
-    X = build_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data)
+    X = model_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data, model)
     y = get_target(raw.clientes, cfg.data).loc[X.index]
     prob = model.predict_proba(X)[:, 1]
     y_sim = perturb_labels_concept(y, prob, intensity, seed)

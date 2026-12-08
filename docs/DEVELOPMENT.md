@@ -106,7 +106,8 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
   - `cliente`: `ID_CORRELATIVO`, `CODMES` (yyyymm), `FLG_BANCARIZADO`, `RANG_SDO_PASIVO_MENOS0`,
     `RANG_NRO_PRODUCTOS_MENOS0`, `FLG_NOMINA` y las 42 series `<PREFIJO>_MENOS0..5` son obligatorios;
     `EDAD`, `ANTIGUEDAD`, `RANG_INGRESO`, `FLAG_LIMA_PROVINCIA` aceptan null. Campos extra -> 422.
-  - `requerimientos` (opcional, <=500): `CODMES`, `TIPO_REQUERIMIENTO2`, `DICTAMEN` (nullable),
+  - `requerimientos` (opcional, <=500): `CODMES`, `TIPO_REQUERIMIENTO2`, `DICTAMEN` (nullable; no es
+  variable del modelo actual, solo la usa la v1),
     `PRODUCTO_SERVICIO_2`, `SUBMOTIVO_2`, `ID_CORRELATIVO` opcional (si viene debe coincidir).
   - Respuesta: `{id_cliente, probabilidad_fuga, segmento_riesgo, oferta_retencion_sugerida,
     regla_oferta, version_modelo, model_alias, request_id}`.
@@ -121,8 +122,17 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
   train, batch y API (verificado: la API devuelve la misma probabilidad que el batch para el
   mismo cliente). No aprende estado; imputacion/one-hot viven en el `Pipeline` sklearn
   (`ColumnTransformer`) que se ajusta solo con train y se registra en MLflow.
-- Requerimientos: se agregan en la ventana `[mes0-5, mes0]` relativa al `CODMES` del cliente
-  (los de fuera de ventana o futuros se descartan -> sin fuga de informacion).
+- Requerimientos (como pide la guia del curso): se agregan por cliente ANTES de unir, en el mes
+  de corte (`CODMES` del cliente) y los 5 anteriores (`[mes0-5, mes0]`); los de fuera de ventana
+  o futuros se descartan y los clientes sin eventos quedan en 0 (`req_months_since_last` = 6,
+  "ninguno en la ventana"). IDs y `CODMES` nunca son predictores (`build_features` lo verifica).
+- **Se excluye DICTAMEN siguiendo la guia: es el resultado del requerimiento y puede no estar
+  disponible al momento de puntuar (riesgo de fuga).** `count_by` no lo acepta (error explicito).
+  Costo medido: test AUC 0.8394 -> 0.8391 (-0.0003; ver §6). La regla de oferta
+  `atencion_preferente` paso de "reclamo no procedente" a ">= 2 reclamos en la ventana".
+  Compatibilidad: los modelos registrados antes (v1 en produccion) esperan 6 columnas de DICTAMEN;
+  `features.model_features` las agrega solo si el modelo cargado las pide (`feature_names_in_`),
+  con la definicion original, para que batch/API sigan sirviendo la v1 hasta la promocion.
 - Anomalia de datos: el train trae `CODMES=201208`, pero sus requerimientos son 202403-202407 y
   el diccionario indica que `_MENOS0` = 202408. Se corrige con `data.codmes_aliases: {201208: 202408}`.
 - Split estratificado train / valid / test = 60 / 20 / 20 (`split.valid_size`, `split.test_size`,
@@ -155,70 +165,92 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
 
 ## 6. Resultados reales (corrida local, `attrition train --tune`)
 
-> **Ultimo entrenamiento (protocolo train/valid/test)**, MLflow local. **Produccion en AWS sigue
-> sirviendo `bank-attrition` v1 `@champion` = HistGradientBoosting (AUC test 0.840)**, fijada en
-> `config/model.json`; este modelo no se registra ni se promueve en AWS antes de la presentacion.
+> **Ultimo entrenamiento (protocolo train/valid/test, SIN DICTAMEN)**, MLflow local. **Produccion
+> en AWS sigue sirviendo `bank-attrition` v1 `@champion` = HistGradientBoosting (AUC test 0.840,
+> entrenada con DICTAMEN)**, fijada en `config/model.json`; el modelo nuevo se registra en AWS con
+> `train.yml` y solo reemplaza a la v1 via canary (PR que cambia `config/model.json`).
 
 Datos: 56,000 clientes train (tasa de fuga 15.46%), split estratificado 60/20/20 (seed 42):
-33,600 train / 11,200 valid / 11,200 test (el mismo test que el split historico 80/20); 150
-features; data_version `202408-e2bd96e2ac84`. OOT 202408: 14,000 clientes (sin target).
+33,600 train / 11,200 valid / 11,200 test (el mismo test que el split historico 80/20); 144
+features (150 - 6 de DICTAMEN); data_version `202408-e2bd96e2ac84`. OOT 202408: 14,000 clientes (sin target).
 Numeros completos en `docs/results/metrics_summary.json`.
 
 Candidatos (seleccion en valid; el test no participa):
 
 | Modelo | AUC train | AUC valid | Gap train-valid | Gini valid | KS valid | Lift@10 | Captura@10 | Lift@20 | Captura@20 | Prec@top20 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| logistic_regression | 0.8012 | 0.7969 | 0.0043 | 0.5938 | 0.4620 | 3.41 | 34.1% | 2.72 | 54.5% | 0.421 |
-| random_forest | 0.8512 | 0.8222 | 0.0290 | 0.6445 | 0.5049 | 3.79 | 37.9% | 2.87 | 57.3% | 0.443 |
-| lightgbm | 0.8695 | 0.8361 | 0.0334 | 0.6721 | 0.5156 | 3.94 | 39.4% | 2.99 | 59.7% | 0.462 |
-| hist_gradient_boosting | 0.8957 | 0.8356 | **0.0601 (> 0.05, descartado)** | 0.6712 | 0.5181 | 3.91 | 39.1% | 3.00 | 59.9% | 0.463 |
-| **lightgbm_optuna (seleccionado)** | 0.8736 | **0.8376** | 0.0360 | 0.6752 | 0.5189 | 3.95 | 39.5% | 3.03 | 60.5% | 0.468 |
+| logistic_regression | 0.8011 | 0.7968 | 0.0043 | 0.5936 | 0.4653 | 3.44 | 34.4% | 2.72 | 54.5% | 0.421 |
+| random_forest | 0.8512 | 0.8223 | 0.0289 | 0.6447 | 0.5041 | 3.82 | 38.2% | 2.87 | 57.4% | 0.444 |
+| lightgbm | 0.8687 | 0.8361 | 0.0326 | 0.6723 | 0.5192 | 3.90 | 39.0% | 3.01 | 60.1% | 0.465 |
+| hist_gradient_boosting | 0.8766 | 0.8339 | 0.0427 | 0.6678 | 0.5161 | 3.92 | 39.2% | 2.97 | 59.3% | 0.458 |
+| **lightgbm_optuna (seleccionado)** | 0.8769 | **0.8378** | 0.0391 | 0.6756 | 0.5186 | 3.97 | 39.7% | 3.01 | 60.3% | 0.466 |
 
 Modelo final `lightgbm_optuna` calibrado (sigmoid/Platt sobre valid), evaluado **una sola vez**
 en test (11,200 clientes):
 
 | Metrica (test) | Valor |
 |---|---|
-| AUC (calibrado = sin calibrar: Platt es monotona) | **0.8394** (gap train-test 0.034) |
-| Gini / KS | 0.679 / 0.512 |
-| Lift / captura top 10 % | 4.03 / 40.3% |
-| Lift / captura top 20 % | 2.97 / 59.4% |
-| Precision / recall / F1 al contactar el top 20 % | 0.459 / 0.594 / 0.518 |
-| `score_cutoff_top20` | 0.259 (20.00% del test con score >= corte; 11,067 scores distintos, sin empates en el corte) |
-| ECE sin calibrar -> calibrado | 0.0104 -> **0.0077** |
-| Brier sin calibrar -> calibrado | 0.0969 -> 0.0967 |
+| AUC (calibrado = sin calibrar: Platt es monotona) | **0.8391** (gap train-test 0.038) |
+| Gini / KS | 0.678 / 0.514 |
+| Lift / captura top 10 % | 4.06 / 40.6% |
+| Lift / captura top 20 % | 3.00 / 59.9% |
+| Precision / recall / F1 al contactar el top 20 % | 0.463 / 0.599 / 0.523 |
+| `score_cutoff_top20` | 0.259 |
+| ECE sin calibrar -> calibrado | 0.0106 -> **0.0088** |
+| Brier sin calibrar -> calibrado | 0.0967 -> 0.0966 |
 
-Segmentos en test (umbrales absolutos alto >= 0.35, medio >= 0.15): alto 13.0% de los
-clientes con fuga real **56.3%**; medio 20.2% (fuga real 22.1%); bajo 66.8% (fuga real 5.5%).
+Segmentos en test (umbrales absolutos alto >= 0.35, medio >= 0.15): alto 13.2% de los
+clientes con fuga real **55.9%**; medio 20.1% (fuga real 22.1%); bajo 66.8% (fuga real 5.5%).
 
-- Criterio: max `valid_auc` con `train_auc - valid_auc <= 0.05` -> `lightgbm_optuna` (0.8376).
-  HGB queda fuera por gap (0.060). El test solo se reporta y alimenta la compuerta del registry.
+**Antes / despues de excluir DICTAMEN** (mismo split, semilla y protocolo; ambos `lightgbm_optuna`
+calibrado con sigmoid):
+
+| | Con DICTAMEN (150 features) | Sin DICTAMEN (144) |
+|---|---|---|
+| AUC valid del elegido | 0.8376 | 0.8378 |
+| AUC / KS test | 0.8394 / 0.512 | 0.8391 / 0.514 |
+| ECE test | 0.0077 | 0.0088 |
+| Precision / recall top 20 % | 0.459 / 0.594 | 0.463 / 0.599 |
+| % alto test / OOT | 13.0% / 13.1% | 13.2% / 13.1% |
+
+El modelo casi no usaba DICTAMEN: sus 6 variables sumaban 0.5% de la ganancia (gain) de LightGBM
+y la mejor (`req_ratio_reclamo_no_procede`) estaba en el puesto 72 de 180. Las importantes siguen
+siendo rango de saldo pasivo, rango de ingreso, antiguedad y tendencia de accesos a canales.
+
+- Criterio: max `valid_auc` con `train_auc - valid_auc <= 0.05` -> `lightgbm_optuna` (0.8378).
+  En esta corrida HGB cumple el gap (0.043) pero tiene menor AUC valid (0.8339). El test solo se
+  reporta y alimenta la compuerta del registry.
 - **Correccion del sesgo de seleccion (revision de pares).** Antes se elegia por `test_auc` y se
   reportaba ese mismo test. #25 lo corrigio eligiendo por CV sobre train; #28 (alexrc1025) lo
   llevo a un split de validacion dedicado, que ademas sirve para calibrar, y a metricas top 20 %.
 - **Por que el modelo final se entrena con el 60 % (sin refit en train+valid).** El calibrador
   debe ajustarse con datos que el modelo no vio; reentrenar con train+valid dejaria al
-  calibrador sin datos limpios. Costo medido: test AUC 0.8394 frente a 0.8417 de la corrida
-  80/20 anterior (~0.002 AUC). No se implementa refit.
+  calibrador sin datos limpios. Costo medido (con DICTAMEN): test AUC 0.8394 frente a 0.8417 de
+  la corrida 80/20 anterior (~0.002 AUC). No se implementa refit.
 - **Calibracion sigmoid vs isotonica.** La primera corrida del protocolo uso isotonica: la
   funcion escalonada dejaba solo 65 scores distintos en test, 483 clientes empatados en el corte
   y un "top 20 %" que en realidad era 22.0 % del test. Con Platt (monotona estricta) hay 11,067
   scores distintos, el corte es exacto (20.0 %) y la calibracion es igual o mejor (ECE 0.0077
   vs 0.0087; AUC 0.8394 vs 0.8388).
-- Optuna (15 trials, CV 3-fold solo en train): CV AUC 0.8321 -> 0.8333 (+0.0012); en valid
-  0.8361 -> 0.8376 (+0.0015). Mejora modesta: el *feature engineering* aporta mas que el tuning.
+- Optuna (15 trials, CV 3-fold solo en train): CV AUC 0.8316 -> 0.8333 (+0.0017); en valid
+  0.8361 -> 0.8378 (+0.0017). Mejora modesta: el *feature engineering* aporta mas que el tuning.
 - Historia del registry local de corridas anteriores (protocolo 80/20): v1 (HGB) champion -> v2
   (HGB, mismo AUC; un empate ya no promueve) -> v3 (lightgbm_optuna, 0.8417 > 0.8398).
-- Batch OOT 202408 (modelo calibrado, MLflow local): 14,000 scoreados; segmentos alto=1,828
-  (13.1%) / medio=2,838 (20.3%) / bajo=9,334 (66.7%); score OOT medio 0.156 (p50 0.079, p90 0.414).
-  Con produccion (v1) el alto es 12.5%: si se promueve un modelo calibrado hay que recalcular
-  `max_high_risk_rate` del canary (ver `docs/mlops/canary_modelo.md`).
-- Consistencia online/batch: el cliente 31419 de `examples/request.json` obtuvo 0.491248 en la
-  API y en `scores_202408.csv` (verificado con v3); la calibracion envuelve al mismo pipeline y
-  expone el mismo `predict_proba`, asi que batch y API siguen usando el mismo camino.
+- Batch OOT 202408 (modelo calibrado sin DICTAMEN, MLflow local): 14,000 scoreados; segmentos
+  alto=1,835 (13.1%) / medio=2,837 (20.3%) / bajo=9,328 (66.6%); score OOT medio 0.156 (p50 0.079,
+  p90 0.419). Con produccion (v1) el alto es 12.5%. Al promover este modelo, el umbral del canary
+  `max_high_risk_rate` = % alto OOT x 1.75 = 0.1311 x 1.75 = **0.23** (hoy 0.22 para la v1; se
+  cambia en el PR de promocion, ver `docs/mlops/canary_modelo.md`).
+- Ofertas (OOT, segmentos alto+medio): con la nueva regla `atencion_preferente` (>= 2 reclamos)
+  la reciben 158 clientes (antes 431 con "reclamo no procedente"); el resto cae en las reglas
+  siguientes (nomina, tasa preferencial). 4,601 clientes reciben alguna oferta.
+- Consistencia online/batch: el cliente 31419 de `examples/request.json` obtuvo 0.463693 en la
+  API y en `scores_202408.csv` con el modelo sin DICTAMEN; con el modelo anterior (con DICTAMEN)
+  servido por el codigo nuevo, API y batch dan 0.439208, identico al codigo previo (las 14,000
+  probabilidades OOT coinciden exactamente): la compatibilidad con la v1 no altera sus scores.
 
-Drift (OOT 202408 vs train, referencia de esta corrida): estado global **estable**; 150/150
-variables estables; PSI del score = 0.0011. Top PSI:
+Drift (OOT 202408 vs train, referencia de esta corrida): estado global **estable**; 144/144
+variables estables; PSI del score = 0.0024. Top PSI:
 
 | Variable | PSI | Estado |
 |---|---|---|

@@ -138,7 +138,7 @@ def test_predict_400_on_feature_error(cfg, request_body, monkeypatch):
     def boom(*a, **k):
         raise ValueError("x")
 
-    monkeypatch.setattr(app_mod, "build_features", boom)
+    monkeypatch.setattr(app_mod, "model_features", boom)
     client, _, _ = _client(cfg)
     assert client.post("/predict", json=request_body).status_code == 400
 

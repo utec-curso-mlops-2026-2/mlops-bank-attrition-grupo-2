@@ -68,10 +68,12 @@ features:
     NRO_ACCES_TOTAL: [NRO_ACCES_CANAL1, NRO_ACCES_CANAL2, NRO_ACCES_CANAL3]
   keep_raw_series: true     # mantener columnas _MENOSn originales como features
   requerimientos:
+    # Se agregan por cliente en el mes de corte + los 5 previos (window_months) ANTES de unir;
+    # sin eventos => 0. DICTAMEN se excluye (guia del curso): es el resultado del requerimiento y
+    # puede no estar disponible al puntuar (riesgo de fuga). IDs y fechas tampoco son predictores.
     # Conteos por categoria (lista fija => mismas columnas en train e inferencia)
     count_by:
       TIPO_REQUERIMIENTO2: [Reclamo, Solicitud]
-      DICTAMEN: [PROCEDE TOTAL, NO PROCEDE, PROCEDE PARCIAL]
       PRODUCTO_SERVICIO_2: [Producto 20, Producto 07, Producto 18, Producto 21, Producto 17,
                             Producto 01, Producto 05, Producto 04]
     recent_months: [1, 3]   # conteos en los ultimos n meses (n=1 => solo mes 0)
@@ -216,11 +218,9 @@ offers:
   only_for_segments: [alto, medio]
   default: Ninguna
   rules:
+    # Reclamos recurrentes (>= 2 en la ventana de 6 meses): insatisfaccion persistente. No usa
+    # DICTAMEN (resultado del reclamo), coherente con las variables del modelo.
     - name: atencion_preferente
-      oferta: "Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos"
-      conditions:
-        - {feature: req_n_reclamo_no_procede, op: ">=", value: 1}
-    - name: atencion_preferente_multi_reclamo
       oferta: "Atencion preferente: ejecutivo dedicado y resolucion prioritaria de reclamos"
       conditions:
         - {feature: req_n_tipo_reclamo, op: ">=", value: 2}

@@ -66,7 +66,11 @@ class RequerimientoIn(BaseModel):
     ID_CORRELATIVO: int | None = Field(None, description="Opcional; si se envia debe coincidir")
     CODMES: int = Field(..., examples=[202407])
     TIPO_REQUERIMIENTO2: str = Field(..., examples=["Reclamo"])
-    DICTAMEN: str | None = Field(None, examples=["NO PROCEDE"])
+    # No es predictor (resultado del requerimiento, se excluye por riesgo de fuga). Se acepta
+    # solo para puntuar modelos registrados antes de excluirlo (v1).
+    DICTAMEN: str | None = Field(
+        None, examples=["NO PROCEDE"], description="Opcional; no es variable del modelo actual"
+    )
     PRODUCTO_SERVICIO_2: str = Field(..., examples=["Producto 20"])
     SUBMOTIVO_2: str = Field(..., examples=["Submotivo 125"])
 

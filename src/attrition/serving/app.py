@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from attrition.batch import assign_segment
 from attrition.config import Settings, load_config
-from attrition.features import build_features
+from attrition.features import model_features
 from attrition.logging_utils import get_logger, setup_logging
 from attrition.offers import suggest_offer
 from attrition.serving.metrics import emit_prediction_metrics
@@ -174,7 +174,7 @@ def create_app(settings: Settings | None = None, service: ModelService | None = 
         model, meta = _load_or_503(get_service())
         clientes, reqs = _to_frames(payload)
         try:
-            X = build_features(clientes, reqs, cfg.features, cfg.data)
+            X = model_features(clientes, reqs, cfg.features, cfg.data, model)
         except ValueError as exc:
             raise HTTPException(
                 status_code=400, detail=f"No se pudo construir features: {exc}"

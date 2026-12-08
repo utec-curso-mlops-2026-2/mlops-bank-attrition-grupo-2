@@ -14,14 +14,29 @@ import pandas as pd
 
 from attrition.config import DataConfig, FeaturesConfig
 
+# Columnas de requerimientos que usa el feature engineering. DICTAMEN NO esta: es el resultado
+# del requerimiento (se conoce despues) y la guia del curso lo excluye de los predictores.
 REQ_COLUMNS = [
     "ID_CORRELATIVO",
     "CODMES",
     "TIPO_REQUERIMIENTO2",
-    "DICTAMEN",
     "PRODUCTO_SERVICIO_2",
     "SUBMOTIVO_2",
 ]
+# Columnas de requerimientos prohibidas como predictor (p.ej. en `count_by`). IDs y CODMES se
+# excluyen en `build_features`.
+EXCLUDED_REQ_COLUMNS = ("DICTAMEN",)
+# Features derivadas de DICTAMEN que usaban los modelos registrados antes de excluirlo (v1 en
+# produccion). Solo se calculan para puntuar esos modelos (`align_to_model`); nunca para entrenar.
+LEGACY_DICTAMEN_CATEGORIES = ("PROCEDE TOTAL", "NO PROCEDE", "PROCEDE PARCIAL")
+LEGACY_DICTAMEN_FEATURES = (
+    "req_n_dictamen_procede_total",
+    "req_n_dictamen_no_procede",
+    "req_n_dictamen_procede_parcial",
+    "req_n_dictamen_otros",
+    "req_n_reclamo_no_procede",
+    "req_ratio_reclamo_no_procede",
+)
 SERIES_STATS = (
     "mean",
     "std",
@@ -182,31 +197,23 @@ def requerimientos_features(
     ref_codmes: pd.Series,
     fcfg: FeaturesConfig,
 ) -> pd.DataFrame:
-    """Agrega requerimientos por cliente dentro de la ventana [mes0-(w-1), mes0].
+    """Agrega requerimientos por cliente ANTES de unir con clientes (guia del curso).
+
+    Ventana: el mes de corte (CODMES del cliente) y los `window_months - 1` anteriores
+    ([mes0-(w-1), mes0]; con w=6, el mes de corte + 5 previos). Requerimientos fuera de la
+    ventana (p.ej. futuros respecto al mes 0) se descartan para evitar fuga de informacion.
+    Clientes sin eventos quedan en 0 (salvo `req_months_since_last`, que toma w = "ninguno en la
+    ventana"). DICTAMEN no se usa (ver REQ_COLUMNS).
 
     `ref_codmes`: Serie indexada por ID con el CODMES de referencia de cada cliente.
-    Requerimientos fuera de la ventana (p.ej. futuros respecto al mes 0) se descartan
-    para evitar fuga de informacion.
     """
     w = fcfg.window_months
     rcfg = fcfg.requerimientos
     names = feature_names_requerimientos(fcfg)
     result = pd.DataFrame(0.0, index=ref_codmes.index, columns=names)
     result["req_months_since_last"] = float(w)
-    if requerimientos is None or requerimientos.empty:
-        return result
-
-    missing = [c for c in REQ_COLUMNS if c not in requerimientos.columns]
-    if missing:
-        raise ValueError(f"Faltan columnas requeridas en requerimientos: {missing}")
-
-    req = requerimientos[requerimientos["ID_CORRELATIVO"].isin(ref_codmes.index)].copy()
-    if req.empty:
-        return result
-    ref = ref_codmes.reindex(req["ID_CORRELATIVO"]).to_numpy()
-    req["months_back"] = yyyymm_to_index(ref) - yyyymm_to_index(req["CODMES"])
-    req = req[(req["months_back"] >= 0) & (req["months_back"] < w)]
-    if req.empty:
+    req = _requerimientos_in_window(requerimientos, ref_codmes, w, REQ_COLUMNS)
+    if req is None:
         return result
 
     g = req.groupby("ID_CORRELATIVO")
@@ -222,11 +229,6 @@ def requerimientos_features(
             ).sum()
         others = (~values.isin(cats)).astype("float64")
         agg[f"req_n_{short_name(col)}_otros"] = others.groupby(req["ID_CORRELATIVO"]).sum()
-    is_reclamo = req["TIPO_REQUERIMIENTO2"].astype("object") == "Reclamo"
-    no_procede = req["DICTAMEN"].astype("object") == "NO PROCEDE"
-    agg["req_n_reclamo_no_procede"] = (
-        (is_reclamo & no_procede).astype("float64").groupby(req["ID_CORRELATIVO"]).sum()
-    )
     agg["req_nunique_producto"] = g["PRODUCTO_SERVICIO_2"].nunique().astype("float64")
     agg["req_nunique_submotivo"] = g["SUBMOTIVO_2"].nunique().astype("float64")
     agg["req_months_since_last"] = g["months_back"].min().astype("float64")
@@ -235,30 +237,134 @@ def requerimientos_features(
         agg[f"req_n_last_{n}m"] = recent.groupby(req["ID_CORRELATIVO"]).sum()
 
     result.loc[agg.index, agg.columns] = agg.fillna(0.0).to_numpy()
-    if "req_n_tipo_reclamo" in result.columns:
-        reclamos = result["req_n_tipo_reclamo"]
-        result["req_ratio_reclamo_no_procede"] = np.where(
-            reclamos > 0, result["req_n_reclamo_no_procede"] / reclamos.replace(0, np.nan), 0.0
-        )
     return result
+
+
+def _requerimientos_in_window(
+    requerimientos: pd.DataFrame | None,
+    ref_codmes: pd.Series,
+    window: int,
+    required: list[str],
+) -> pd.DataFrame | None:
+    """Requerimientos de los clientes de `ref_codmes` dentro de la ventana, con `months_back`
+    (0 = mes de corte). None si no queda ninguno."""
+    if requerimientos is None or requerimientos.empty:
+        return None
+    missing = [c for c in required if c not in requerimientos.columns]
+    if missing:
+        raise ValueError(f"Faltan columnas requeridas en requerimientos: {missing}")
+    req = requerimientos[requerimientos["ID_CORRELATIVO"].isin(ref_codmes.index)].copy()
+    if req.empty:
+        return None
+    ref = ref_codmes.reindex(req["ID_CORRELATIVO"]).to_numpy()
+    req["months_back"] = yyyymm_to_index(ref) - yyyymm_to_index(req["CODMES"])
+    req = req[(req["months_back"] >= 0) & (req["months_back"] < window)]
+    return None if req.empty else req
 
 
 def feature_names_requerimientos(fcfg: FeaturesConfig) -> list[str]:
     """Nombres (orden estable) de las features de requerimientos."""
+    excluded = [c for c in fcfg.requerimientos.count_by if c in EXCLUDED_REQ_COLUMNS]
+    if excluded:
+        raise ValueError(
+            f"features.requerimientos.count_by no puede usar {excluded}: es el resultado del "
+            "requerimiento (riesgo de fuga) y se excluye de los predictores"
+        )
     names = ["req_n_total", "req_has_any"]
     for col, cats in fcfg.requerimientos.count_by.items():
         names += [f"req_n_{short_name(col)}_{slugify(c)}" for c in cats]
         names.append(f"req_n_{short_name(col)}_otros")
     names += [
-        "req_n_reclamo_no_procede",
         "req_nunique_producto",
         "req_nunique_submotivo",
         "req_months_since_last",
     ]
     names += [f"req_n_last_{n}m" for n in fcfg.requerimientos.recent_months]
-    if "Reclamo" in fcfg.requerimientos.count_by.get("TIPO_REQUERIMIENTO2", []):
-        names.append("req_ratio_reclamo_no_procede")
     return names
+
+
+def legacy_dictamen_features(
+    requerimientos: pd.DataFrame | None,
+    ref_codmes: pd.Series,
+    fcfg: FeaturesConfig,
+) -> pd.DataFrame:
+    """Features de DICTAMEN de los modelos registrados ANTES de excluirlo (misma definicion).
+
+    Solo para seguir puntuando esas versiones (v1 en produccion) hasta su reemplazo; los modelos
+    nuevos no las ven porque `build_features` no las genera. Sin DICTAMEN en la entrada, el
+    requerimiento cuenta como `otros` (igual que un DICTAMEN nulo en la version original).
+    """
+    w = fcfg.window_months
+    result = pd.DataFrame(0.0, index=ref_codmes.index, columns=list(LEGACY_DICTAMEN_FEATURES))
+    req = _requerimientos_in_window(
+        requerimientos, ref_codmes, w, ["ID_CORRELATIVO", "CODMES", "TIPO_REQUERIMIENTO2"]
+    )
+    if req is None:
+        return result
+    ids = req["ID_CORRELATIVO"]
+    dictamen = (
+        req["DICTAMEN"].astype("object")
+        if "DICTAMEN" in req.columns
+        else pd.Series(None, index=req.index, dtype="object")
+    )
+    agg = pd.DataFrame(index=ids.groupby(ids).size().index)  # orden de groupby (alineado)
+    for cat in LEGACY_DICTAMEN_CATEGORIES:
+        hit = (dictamen == cat).astype("float64")
+        agg[f"req_n_dictamen_{slugify(cat)}"] = hit.groupby(ids).sum()
+    others = ~dictamen.isin(LEGACY_DICTAMEN_CATEGORIES)
+    agg["req_n_dictamen_otros"] = others.astype("float64").groupby(ids).sum()
+    is_reclamo = req["TIPO_REQUERIMIENTO2"].astype("object") == "Reclamo"
+    reclamo_np = is_reclamo & (dictamen == "NO PROCEDE")
+    agg["req_n_reclamo_no_procede"] = reclamo_np.astype("float64").groupby(ids).sum()
+    n_reclamo = is_reclamo.astype("float64").groupby(ids).sum().reindex(agg.index)
+    agg["req_ratio_reclamo_no_procede"] = (
+        agg["req_n_reclamo_no_procede"] / n_reclamo.where(n_reclamo > 0)
+    ).fillna(0.0)
+    agg = agg.fillna(0.0)
+    result.loc[agg.index, agg.columns] = agg.to_numpy()
+    return result
+
+
+def expected_feature_names(model: object) -> list[str] | None:
+    """Columnas con las que se entreno el modelo (sklearn `feature_names_in_`), si las expone."""
+    names = getattr(model, "feature_names_in_", None)
+    if names is None:
+        # CalibratedClassifierCV(FrozenEstimator(pipeline)) / Pipeline: buscar en el estimador base
+        for attr in ("estimator", "calibrated_classifiers_"):
+            inner = getattr(model, attr, None)
+            if isinstance(inner, list) and inner:
+                inner = getattr(inner[0], "estimator", None)
+            inner = getattr(inner, "estimator", inner)  # FrozenEstimator
+            names = getattr(inner, "feature_names_in_", None)
+            if names is not None:
+                break
+    return None if names is None else [str(n) for n in names]
+
+
+def align_to_model(
+    features: pd.DataFrame,
+    model: object,
+    requerimientos: pd.DataFrame | None,
+    ref_codmes: pd.Series,
+    fcfg: FeaturesConfig,
+) -> pd.DataFrame:
+    """Agrega las features legacy de DICTAMEN SOLO si el modelo las espera (versiones previas).
+
+    Permite que el codigo nuevo siga sirviendo la v1 (fijada en config/model.json) hasta que la
+    nueva version se promueva por canary. Si al modelo le faltan otras columnas no se inventan:
+    sklearn fallara con un error explicito.
+    """
+    expected = expected_feature_names(model)
+    if not expected:
+        return features
+    missing = [c for c in expected if c not in features.columns]
+    legacy = [c for c in missing if c in LEGACY_DICTAMEN_FEATURES]
+    if not legacy:
+        return features
+    extra = legacy_dictamen_features(requerimientos, ref_codmes, fcfg)[legacy]
+    out = features.join(extra.reindex(features.index).fillna(0.0))
+    # mismo orden de columnas que en el fit (sklearn valida nombres y orden)
+    return out[[*expected, *[c for c in out.columns if c not in expected]]]
 
 
 def build_features(
@@ -302,3 +408,16 @@ def get_target(clientes: pd.DataFrame, dcfg: DataConfig) -> pd.Series:
     if not set(y.unique()).issubset({0, 1}):
         raise ValueError("El target debe ser binario 0/1")
     return y
+
+
+def model_features(
+    clientes: pd.DataFrame,
+    requerimientos: pd.DataFrame | None,
+    fcfg: FeaturesConfig,
+    dcfg: DataConfig,
+    model: object,
+) -> pd.DataFrame:
+    """`build_features` + columnas legacy que el `model` espere (puntuacion: batch, API, drift)."""
+    feats = build_features(clientes, requerimientos, fcfg, dcfg)
+    ref = clientes.set_index(dcfg.id_col)[dcfg.period_col].astype("int64")
+    return align_to_model(feats, model, requerimientos, ref, fcfg)
