@@ -169,12 +169,13 @@ umbrales absolutos ordenan bien el riesgo. Se usa Platt y no regresión isotóni
 ajustarse con datos que el modelo no vio; el costo medido es ~0.002 AUC (0.839 vs 0.842 de la
 corrida 80/20 anterior).
 
-**Modelo en producción:** en el Model Registry de AWS sigue `bank-attrition` **v1 `@champion` =
-HistGradientBoosting** (AUC test 0.8398, KS 0.516, lift top 10 % 4.0), fijada en
-`config/model.json`; es la que cargan el batch y la API (ver anexo). La v1 se entrenó con
-DICTAMEN: el código actual le sigue entregando esas columnas (solo a modelos que las esperan,
-con la definición original) hasta que la nueva versión, registrada con `train.yml`, la reemplace
-vía canary. Las cifras de arriba son del último entrenamiento local. La
+**Modelo en producción:** desde el 08/12/2026 la **API online sirve `bank-attrition` v2**
+(`lightgbm_optuna` sin DICTAMEN, AUC test 0.8391), entrenada en AWS con `train.yml` y promovida
+por canary (§6, caso real); reemplazó a la **v1 = HistGradientBoosting** con DICTAMEN (AUC test
+0.8398, KS 0.516, lift top 10 % 4.0). El **batch** carga `@champion`, que **sigue en v1**: el
+entrenamiento se lanzó con `promote=false` y el alias se moverá en un paso aparte (para la v1 el
+código sigue entregando las columnas DICTAMEN, solo a modelos que las esperan). Las cifras de
+arriba son del entrenamiento local, idénticas a las de AWS. La
 corrección del sesgo de selección surgió en revisión de pares: la v1 se eligió por AUC en test;
 #25 pasó a elegir por CV sobre train y #28 (alexrc1025) a un split de validación dedicado que
 además sirve para calibrar.
@@ -218,7 +219,7 @@ de control aleatorio para medir el *uplift* real.
 | Datos | S3 `raw/<yyyymm>/`, `scores/`, `monitoring/` | Barato, versionado y cifrado; estructura por fecha de corte. |
 | Experimentos y modelos | MLflow server en **EC2 t3.medium** + artefactos en S3, basic-auth | Servidor remoto compartido (R4) con Registry y aliases. t3.small se quedó sin memoria (OOM); se apaga entre usos. |
 | Batch | **ECS Fargate + EventBridge Scheduler** | Contenedor que corre ~1 min al mes: se paga solo ese tiempo. Ejecuta el mismo CLI que en local (scoring + drift + métricas). SageMaker Batch Transform se descartó: no ejecuta el paso de drift ni arma la tabla de negocio y exige empaquetar un SageMaker Model, sin beneficio para 14 000 filas. |
-| Online | **API Gateway HTTP API + Lambda (imagen de contenedor)**, alias `live` con **CodeDeploy Canary10Percent5Minutes** | Demanda baja e intermitente: pago por invocación frente a un SageMaker endpoint 24/7. *Trade-off* medido: ~0.5 s en caliente y **~19 s en cold start** (carga del modelo desde el Registry). |
+| Online | **API Gateway HTTP API + Lambda (imagen de contenedor)**, alias `live` con **CodeDeploy canary 10 %** (5 min por defecto; 10 min en la promoción v1 -> v2) | Demanda baja e intermitente: pago por invocación frente a un SageMaker endpoint 24/7. *Trade-off* medido: ~0.5 s en caliente y **~19 s en cold start** (carga del modelo desde el Registry). |
 | Observabilidad | CloudWatch Logs/Metrics/Alarms + SNS (email) + AWS Budgets (USD 20, a nivel de cuenta compartida) | Logs JSON consultables; alarmas de drift, fallas del batch, errores 5xx y latencia p95. |
 | IaC | CloudFormation: **4 stacks** `utec-bank-attrition-base`, `-mlflow`, `-batch`, `-online` | Reproducible, validado con `cfn-lint` en CI; `make teardown` ordenado para ahorrar. |
 
@@ -260,9 +261,12 @@ consulta de CloudWatch Metrics Insights de la alarma de drift `Period` es palabr
 stack batch hacía rollback); #16 el smoke test fallaba por `read` sin salto de línea final con
 `set -e`. Tras los tres, el CD quedó en verde de punta a punta.
 
-**Despliegue online:** cada imagen nueva crea una versión de Lambda y CodeDeploy mueve el alias
-`live` con canary 10 % durante 5 min, con *rollback* automático si saltan las alarmas.
-**Nuevo modelo:** no requiere redeploy; basta mover el alias `@champion`.
+**Despliegue online:** cada imagen o versión de modelo nueva crea una versión de Lambda y
+CodeDeploy mueve el alias `live` con canary 10 % (5 o 10 min, variable `ONLINE_DEPLOYMENT_PREFERENCE`),
+con *rollback* automático si salta `api-5xx`, `lambda-errors` o la **alarma de calidad**
+`model-high-risk`: % de predicciones "alto" de la versión nueva > `max_high_risk_rate` con >= 30
+predicciones/min, **2 de 2 minutos**. **Nuevo modelo online:** la API fija la versión en
+`config/model.json`; promoverla es un PR que cambia ese archivo (rollback = revertir el PR).
 
 **Evidencia en AWS.** Online: `POST /predict` del cliente 31419 devolvió `probabilidad_fuga`
 0.547646, segmento `alto`, `regla_oferta` `atencion_preferente`, `version_modelo` "1",
@@ -275,6 +279,44 @@ versionado, columnas `id_cliente`, `probabilidad_fuga`, `decil`, `segmento_riesg
 runs `batch-score-202408` y `drift-202408` en MLflow. Para esa prueba se adelantó el schedule con
 `PERIOD=202408` y luego se restauró la configuración original (`cron(0 6 1 * ? *)`,
 America/Lima; CloudFormation lo reporta IN_SYNC).
+
+## Caso real: promoción v1 -> v2 con canary (08/12/2026)
+
+**No tuvimos que inventar un caso.** La guía del curso pide excluir `DICTAMEN` (resolución del
+reclamo del cliente: puede no conocerse al momento de puntuar, riesgo de *leakage*). El PR #36 lo
+quitó (150 -> 144 variables; esas variables pesaban solo 0.49 % de la ganancia de LightGBM, la
+mejor en el puesto 72 de 180): AUC test local 0.8394 -> 0.8391. Ese cambio recorrió el flujo
+completo **sin pasos manuales en AWS**: PR -> `train.yml` -> Registry `@challenger` -> PR a
+`config/model.json` -> canary de CodeDeploy -> promovido.
+
+1. **Reentrenamiento en AWS:** `train.yml` (run 47991870942, `workflow_dispatch`, periodo 202408,
+   `run_optuna=true`, `promote=false` -> "Promote: skipped") registró `bank-attrition` **v2
+   `@challenger`**. Las métricas coinciden exactamente con la reproducción local (reproducible).
+
+| Versión | Modelo | AUC test | KS | ECE | Prec./recall top 20 % |
+|----------------|--------------------------------|----------|--------|--------|----------------|
+| v1 (con DICTAMEN) | HistGradientBoosting | 0.8398 | 0.516 | - | - |
+| **v2 (sin DICTAMEN)** | LightGBM + Optuna (Platt) | **0.8391** | 0.5135 | 0.0088 | 0.463 / 0.599 |
+
+   v2: AUC valid 0.8378, gap train-valid 0.038 (compuerta <= 0.05).
+
+2. **PR #37:** `config/model.json` `version` "1" -> "2" y `max_high_risk_rate` 0.22 -> 0.23
+   (13.1 % de "alto" de v2 en el OOT x 1.75). La variable `ONLINE_DEPLOYMENT_PREFERENCE` pasó a
+   `LambdaCanary10Percent10Minutes` para que la alarma de calidad (>= 30 predicciones/min, 2 de 2
+   min) alcance a evaluar.
+3. **CD (run 47994328066):** build, deploy y smoke en verde. Deployment **d-XRDOSCY8N**: creado
+   00:30:53, **Succeeded 00:40:56** (Lima); Lambda versión 17 (v1) -> **18 (v2)**; `/health` ->
+   `models:/bank-attrition/2`. Con tráfico real (`make traffic-live`, ~8 req/s) el reparto fue el
+   esperado (min 13: v1 = 422, 89 %, alto 11 % | v2 = 53, 11 %, alto 9 % | 0 errores). **Las tres
+   alarmas (`api-5xx`, `lambda-errors`, `model-high-risk`) se mantuvieron en OK** todo el canary.
+
+![Métrica `HighRisk` de v2 por minuto durante y después del canary (CloudWatch). Capturas de la terminal y del CD en el anexo A6](../evidencias/img/c10_canary_v2_highrisk.png){width=82%}
+
+**Lo que enseñó.** A las 00:33 la v2 superó el umbral **un solo minuto** (23.8 % de "alto" con
+solo 42 predicciones: ruido de muestreo; el minuto siguiente bajó a 8.6 %). La regla de **2
+minutos consecutivos** evitó un *rollback* falso de un modelo bueno. Las primeras respuestas de
+v2 tardaron 11-12 s (*cold start* de la versión nueva de Lambda) y el cliente de tráfico registró
+algunos *timeouts* ese minuto ("errores 6" del lado del cliente), sin 5xx en la API.
 
 # 7. Monitoreo
 
@@ -323,8 +365,8 @@ existe; hay que subir los datos del mes o fijar `PERIOD` en el *input* del sched
 **Proceso:** el plan GitHub Free no permite *branch protection* ni revisores requeridos en
 repos privados, así que la regla "solo por PR con CI verde" se cumple por disciplina y no está
 forzada por la plataforma; y al ser un único integrante activo no hay *approve* formal de un
-segundo revisor. (9) `train.yml` está implementado pero no tiene aún una ejecución en Actions; el
-champion v1 se registró ejecutando el mismo CLI contra el tracking server remoto. (10) MLflow 3.x
+segundo revisor. (9) El champion v1 se registró ejecutando el CLI contra el tracking server remoto; `train.yml`
+ya corrió en Actions (v2, 08/12/2026), pero el alias `@champion` del batch aún apunta a v1. (10) MLflow 3.x
 bloquea la UI desde un origen no reconocido (403 *Blocked cross-origin request*; runs en blanco
 vía IP pública): se corrigió con `MLFLOW_SERVER_CORS_ALLOWED_ORIGINS`/`MLFLOW_SERVER_ALLOWED_HOSTS`
 en un *drop-in* de systemd; falta llevarlo al UserData de CloudFormation. (11) Sin `git` en el
@@ -436,5 +478,15 @@ POST https://zc3dk9q0s6.execute-api.us-east-1.amazonaws.com/predict  (examples/r
 ![Reporte de drift 202408: estado global estable, PSI del score 0.0006, max PSI 0.0014, 150 estables / 0 alerta / 0 crítico (extracto)](../evidencias/img/c09_drift_report.png){width=65%}
 
 ![CloudWatch: las 8 alarmas `utec-bank-attrition-prod-*` en estado OK](../evidencias/img/c09_alarmas_sns.png){width=70%}
+
+**A6. Canary real v1 -> v2 (08/12/2026, deployment d-XRDOSCY8N; ID de cuenta tapado).**
+
+![`make canary-watch` + `make traffic-live`: se crea el deployment (00:30:53), reparto v1 90 % / v2 10 % y primeras respuestas de v2 (11-12 s de *cold start*)](../evidencias/img/c10_canary_v2_inicio.png){width=78%}
+
+![Canary en curso con las 3 alarmas en OK; resumen de tráfico del minuto 13: v1 = 422 (89 %), v2 = 53 (11 %), 0 errores](../evidencias/img/c10_canary_v2_trafico.png){width=78%}
+
+![GitHub Actions `cd.yml` del PR #37: build en verde y "Deploy CloudFormation" esperando a CodeDeploy (10m41s) mientras el canary avanza](../evidencias/img/c10_canary_v2_cd.png){width=85%}
+
+![Fin del canary: "Succeeded · live: v2 100 %", "Canary terminado: promoted", Lambda versión 18 y todo el tráfico servido por v2](../evidencias/img/c10_canary_v2_promoted.png){width=78%}
 
 ![AWS Budgets: `utec-bank-attrition-prod-monthly` (USD 20) en "Exceeded (2)" con USD 66 usados. Mide toda la cuenta compartida del curso (recursos de otros equipos), no solo este proyecto, cuyo gasto es de pocos dólares; que la alerta salte prueba que el aviso funciona](../evidencias/img/c00_budget.png){width=80%}

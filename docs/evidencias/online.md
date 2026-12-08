@@ -4,7 +4,9 @@ Stack `utec-bank-attrition-online`: API Gateway HTTP API + Lambda (imagen de con
 alias `live`, desplegado por `cd.yml` con CodeDeploy `Canary10Percent5Minutes`.
 
 - Endpoint: `https://zc3dk9q0s6.execute-api.us-east-1.amazonaws.com`
-- Modelo: `models:/bank-attrition@champion` (versión 1, HistGradientBoosting).
+- Modelo: `models:/bank-attrition@champion` (versión 1, HistGradientBoosting). **Nota:** desde el
+  08/12/2026 la API sirve `models:/bank-attrition/2` (promoción por canary, ver
+  [`README.md`](README.md#canary-real-v1---v2-08122026)); esta página documenta la invocación del 02/12.
 - Smoke test del CD (run 46884448996, release 1.0.1): `/health`, `/model-info` y `/predict` en
   verde (47 s).
 

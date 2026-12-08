@@ -39,5 +39,31 @@ servidor MLflow.
 | 12 | `c09_alarmas_sns.png` | Las 8 alarmas `utec-bank-attrition-prod-*` en OK. |
 | 13 | `c00_budget.png` | Budget USD 20 en "Exceeded": mide toda la cuenta compartida del curso, no solo el proyecto. |
 
+## Canary real v1 -> v2 (08/12/2026)
+
+Promoción real del modelo sin DICTAMEN (PR #36): `train.yml` run 47991870942 registró
+`bank-attrition` v2 `@challenger` (AUC test 0.8391, KS 0.5135, ECE 0.0088; `promote=false`, así
+que `@champion` y el batch siguen en v1); el PR #37 cambió `config/model.json` a `version: "2"`
+(`max_high_risk_rate` 0.23) y el CD run 47994328066 desplegó con
+`CodeDeployDefault.LambdaCanary10Percent10Minutes`: deployment `d-XRDOSCY8N`, creado 00:30:53,
+**Succeeded** 00:40:56 (Lima), Lambda versión 17 -> 18, alarmas `api-5xx`, `lambda-errors` y
+`model-high-risk` en OK todo el canary. `/health` -> `model_target models:/bank-attrition/2`.
+Las capturas originales se guardan fuera del repo; en `c10_canary_v2_cd.png` se tapó el ID de
+cuenta de las URIs de ECR (las capturas de terminal no lo contienen).
+
+| # | Archivo | Qué muestra |
+|---|---|---|
+| 14 | `c10_canary_v2_inicio.png` | `make canary-watch` detecta el deployment (00:30:53), reparto v1 90 % / v2 10 %; `make traffic-live` muestra las primeras respuestas de v2 (11-12 s de *cold start*). |
+| 15 | `c10_canary_v2_trafico.png` | Canary InProgress con las 3 alarmas en OK; resumen "min 13: v1=422 (89 %, alto 11 %) \| v2=53 (11 %, alto 9 %) \| errores 0". |
+| 16 | `c10_canary_v2_cd.png` | GitHub Actions `cd.yml` del PR #37: builds en verde y "Deploy CloudFormation" (10m41s) esperando al canary. |
+| 17 | `c10_canary_v2_promoted.png` | "Canary: Succeeded · live: v2 100 %", "Canary terminado: promoted", Lambda versión 18; todo el tráfico en v2. |
+| 18 | `c10_canary_v2_highrisk.png` | Gráfico (generado con matplotlib desde CloudWatch `HighRisk`, `ModelVersion=2`): % alto por minuto vs umbral 0.23; a las 00:33 un solo minuto sobre el umbral (23.8 %, n = 42) no gatilla rollback (regla 2 de 2). |
+
+`HighRisk` de v2 por minuto (hora Lima): 00:31 n=54 9.3 % · 00:32 43 9.3 % · 00:33 42 **23.8 %** ·
+00:34 58 8.6 % · 00:35 61 21.3 % · 00:36 51 9.8 % · 00:37 56 8.9 % · 00:38 54 9.3 % ·
+00:39 50 10.0 % · 00:40 56 19.6 % · 00:41 545 15.6 % (100 % v2). Tráfico del cliente
+(`make traffic-live`, ~8 req/s): "min 10: v1=421 (90 %, alto 12 %) | v2=49 (10 %, alto 8 %) |
+errores 6" (*timeouts* del cliente durante el *cold start*; la alarma de 5xx siguió en OK).
+
 Opcional: video de respaldo de la demo (checklist en `docs/demo/GUION_DEMO.md` §6), enlazado en
 `docs/EVIDENCIAS.md`.
