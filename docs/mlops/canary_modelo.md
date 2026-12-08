@@ -13,6 +13,12 @@ La compuerta de calidad cubre ese caso.
   PR: config/model.json  {"version": "2", "max_high_risk_rate": 0.22, "min_predictions": 30}
         |
         v  merge -> cd.yml -> CloudFormation (ModelVersion=2, MaxHighRiskRate, MinPredictions)
+  Lambda Version N+1 publicada (0 % del trafico)
+        |
+        v  hook BeforeAllowTraffic (CodeDeployHook_...-online-prewarm): invoca la Version N+1
+        |  DIRECTO ({"warmup": true}, fuera del alias) hasta que 3 entornos cargan el modelo.
+        |  No lo logra en 8 min -> Failed -> deployment fallido SIN trafico (rollback del stack)
+        v  Succeeded
   +-----------------------------------------------------------------------------------------+
   | Lambda Version N+1 (modelo v2)  <-- 10 % --+                                            |
   |                                            +-- alias "live" <-- API Gateway <-- clientes|
@@ -33,10 +39,16 @@ La compuerta de calidad cubre ese caso.
   (despliegue exitoso)              alias "live" vuelve 100 % a la Version N (modelo v1)
 ```
 
+Orden: **deploy -> hook de pre-calentamiento -> 10 % -> alarmas -> 100 %**. El hook existe desde el
+[incidente del 08/12/2026](../incidentes/2026-12-08-rollback-cold-start.md): sin él, el *cold start*
+de la versión nueva (descarga del modelo desde MLflow, hasta 29 s) caía sobre el 10 % de usuarios,
+disparaba `online-lambda-errors` y CodeDeploy revertía una versión sana.
+
 ## Piezas
 
 | Pieza | Dónde | Qué hace |
 |---|---|---|
+| Pre-calentamiento | [`src/attrition/serving/prewarm_hook.py`](../../src/attrition/serving/prewarm_hook.py) + `PrewarmHookFunction` en `online.yaml`; ruta `{"warmup": true}` en [`lambda_handler.py`](../../src/attrition/serving/lambda_handler.py) | Hook `BeforeAllowTraffic`: calienta `PrewarmConcurrency` entornos de la versión nueva antes del canary; no emite métricas `HighRisk` (no ensucia la compuerta) |
 | Métrica por predicción | [`src/attrition/serving/metrics.py`](../../src/attrition/serving/metrics.py), llamada desde `/predict` | Registro EMF con `HighRisk` (1 si segmento `alto`, es decir prob >= `scoring.segments.alto` = 0.35) y `Probability`, dimensión `ModelVersion` = versión que respondió. Activa por defecto solo en Lambda (`PREDICTION_METRICS_ENABLED`) |
 | Umbral | [`config/model.json`](../../config/model.json) | `max_high_risk_rate` y `min_predictions`, versionados junto a la versión del modelo |
 | Alarma | [`infra/cloudformation/online.yaml`](../../infra/cloudformation/online.yaml), `ModelHighRiskAlarm` | Metric math sobre la versión desplegada; solo existe si `ModelVersion` no está vacío |

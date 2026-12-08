@@ -319,6 +319,28 @@ minutos consecutivos** evitó un *rollback* falso de un modelo bueno. Las primer
 v2 tardaron 11-12 s (*cold start* de la versión nueva de Lambda) y el cliente de tráfico registró
 algunos *timeouts* ese minuto ("errores 6" del lado del cliente), sin 5xx en la API.
 
+## Caso real 2: rollback automático por *cold start* (08/12/2026)
+
+El CD del PR #39 (cambio solo del batch) publicó la Lambda **versión 19** (imagen nueva, mismo
+modelo v2) y CodeDeploy abrió el canary **d-9RGTWNZ8N**. La versión nueva no tenía ningún entorno
+caliente: el *init* superó los 10 s y la primera invocación, que descarga el modelo desde MLflow,
+llegó al *timeout* de 29 s. **Nadie intervino:**
+
+| Hora (Lima) | Evento |
+|---|---|
+| 01:21:29 | Deployment creado: 10 % del alias `live` -> versión 19 |
+| 01:21 | 5 errores (5xx) de la v19 durante su *cold start* (38 invocaciones, 33 OK) |
+| 01:22:51 | Alarma `online-lambda-errors` -> ALARM |
+| 01:23:09-11 | CodeDeploy detiene el canary; *rollback* d-WFOV4PZ8N: 100 % a la versión 18 |
+
+**Impacto:** 5 de ~490 solicitudes (~1 %) en ~2 min; sin caída (la versión 18 siguió sirviendo
+v2). El stack quedó en `UPDATE_ROLLBACK_COMPLETE` y el CD falló, como debía. **Causa:** el
+*cold start* de la versión nueva lo pagaban usuarios reales. **Corrección (PR #40):** hook
+`BeforeAllowTraffic` de CodeDeploy que invoca la versión nueva **directo** (fuera del alias: no
+cuenta en las alarmas) hasta que 3 entornos tienen el modelo cargado; recién ahí se mueve
+tráfico, y si no lo logra en 8 min el deployment falla sin tráfico. *Postmortem* completo en
+`docs/incidentes/2026-12-08-rollback-cold-start.md`.
+
 # 7. Monitoreo
 
 **Data drift (R9).** Como paso del batch se calcula el PSI de las 150 variables y del score
@@ -358,7 +380,9 @@ cron de `train.yml` + job `promote`).
 
 **Limitaciones.** (1) Un solo periodo: no hay validación temporal real ni drift observado. (2)
 El target a 6 meses retrasa la medición en producción. (3) El impacto económico usa supuestos
-no validados. (4) Cold start de ~19 s (mitigable con *provisioned concurrency*). (5) MLflow en
+no validados. (4) Cold start de ~19 s: desde el PR #40 el hook de CodeDeploy pre-calienta cada
+versión nueva antes del canary, pero un entorno nuevo por escalado aún lo paga (*provisioned
+concurrency* lo elimina, con costo). (5) MLflow en
 una sola EC2, sin alta disponibilidad. (6) La API recibe la historia del cliente en el JSON; en
 producción la leería de un Feature Store online (no desplegado). (7) **Riesgo conocido del
 schedule:** el 1 de enero el batch calculará `PERIOD=202612` y buscará `raw/202612/`, que no
@@ -379,7 +403,8 @@ skew* (verificado: misma probabilidad para el cliente 31419); los aliases del Re
 el ciclo del modelo del del código; el primer despliegue real saca errores que la validación
 local no ve (OIDC, palabra reservada, `set -e`): mejor desplegar temprano; dimensionar el tracking
 server (OOM en t3.small); el PSI debe complementarse con métricas de performance; las alertas se
-prueban disparándolas (el Budget en estado *Exceeded* lo confirmó). En cuenta compartida, el Budget
+prueban disparándolas (el Budget en estado *Exceeded* lo confirmó); un canary sin
+pre-calentamiento mide el *cold start*, no la versión: el *rollback* del 08/12 lo demostró. En cuenta compartida, el Budget
 debe filtrarse por el tag de costos `Project` (hoy mide toda la cuenta del curso). AWS Budgets exige
 verificar el correo de destinatarios nuevos (desde 30/09/2026; verificado el 03/12/2026).
 

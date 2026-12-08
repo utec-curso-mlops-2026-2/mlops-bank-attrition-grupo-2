@@ -2,8 +2,8 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   UTEC Bank Attrition - ONLINE stack. Lambda (container image, FastAPI + Mangum) behind an
   API Gateway HTTP API (GET /health, GET /model-info, POST /predict) with throttling and access
-  logs. Lambda alias "live" with CodeDeploy traffic shifting (AllAtOnce / Canary / Linear) and
-  automatic rollback on alarms. CloudWatch alarms (5XX, p95 latency, Lambda errors, model
+  logs. Lambda alias "live" with CodeDeploy traffic shifting (AllAtOnce / Canary / Linear),
+  BeforeAllowTraffic hook that pre-warms the new version, and automatic rollback on alarms. CloudWatch alarms (5XX, p95 latency, Lambda errors, model
   high-risk rate per ModelVersion from EMF metrics) -> SNS.
   Requires BASE and MLFLOW stacks (or explicit MLflow parameters).
 
@@ -20,7 +20,9 @@ Metadata:
       - Label: { default: "API" }
         Parameters: [ThrottlingRateLimit, ThrottlingBurstLimit, PredictAuthorization]
       - Label: { default: "Despliegue y alarmas" }
-        Parameters: [DeploymentPreference, LatencyP95ThresholdMs, MaxHighRiskRate, MinPredictions, LogRetentionDays]
+        Parameters:
+          [DeploymentPreference, PrewarmConcurrency, PrewarmTimeoutSeconds, LatencyP95ThresholdMs,
+           MaxHighRiskRate, MinPredictions, LogRetentionDays]
 
 Parameters:
   ProjectName:
@@ -111,6 +113,22 @@ Parameters:
       - CodeDeployDefault.LambdaCanary10Percent10Minutes
       - CodeDeployDefault.LambdaLinear10PercentEvery1Minute
     Description: Estrategia de traffic shifting del alias "live" (Canary = 10% por 5 min, rollback por alarma).
+  PrewarmConcurrency:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 10
+    Description: >-
+      Entornos de la version nueva que el hook BeforeAllowTraffic deja con el modelo cargado antes
+      de mover trafico (invocaciones paralelas directas a la version).
+  PrewarmTimeoutSeconds:
+    Type: Number
+    Default: 480
+    MinValue: 60
+    MaxValue: 780
+    Description: >-
+      Tiempo maximo del pre-calentamiento. Si la version nueva no carga el modelo en ese tiempo el
+      hook reporta Failed y CodeDeploy falla el deployment SIN mandar trafico (rollback del stack).
   LatencyP95ThresholdMs:
     Type: Number
     Default: 3000
@@ -284,7 +302,17 @@ Resources:
             Principal: { Service: codedeploy.amazonaws.com }
             Action: sts:AssumeRole
       ManagedPolicyArns:
+        # Incluye lambda:InvokeFunction sobre function:CodeDeployHook_* (nombre del hook).
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSCodeDeployRoleForLambdaLimited"
+      Policies:
+        # Explicito (ARN armado con Sub, sin Ref, para no crear un ciclo de dependencias).
+        - PolicyName: invoke-prewarm-hook
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:CodeDeployHook_${ProjectName}-${Env}-online-prewarm"
       Tags:
         - { Key: Project, Value: !Ref ProjectName }
         - { Key: Env, Value: !Ref Env }
@@ -315,12 +343,103 @@ Resources:
           - - Name: !Ref LambdaErrorsAlarm
             - Name: !Ref Api5xxAlarm
 
+  # ------------------------------------------------- Hook BeforeAllowTraffic (pre-calentamiento)
+  # Incidente 2026-12-08 (docs/incidentes/2026-12-08-rollback-cold-start.md): el cold start de la
+  # version nueva (descarga del modelo desde MLflow) supero el timeout de 29 s con el 10 % del
+  # trafico -> 5 errores en el alias -> alarma -> rollback. Este hook invoca la version NUEVA
+  # directo (Qualifier=<version>, fuera del alias: no cuenta en las alarmas) con {"warmup": true}
+  # hasta que PrewarmConcurrency entornos tienen el modelo cargado; recien ahi CodeDeploy mueve
+  # trafico. Si no lo logra -> Failed -> el deployment falla sin trafico. Corre en Canary, Linear y
+  # AllAtOnce. Usa la MISMA imagen online (codigo versionado y testeado en
+  # src/attrition/serving/prewarm_hook.py) con otro Command; el nombre CodeDeployHook_* es el que
+  # la policy administrada de CodeDeploy permite invocar.
+  PrewarmHookLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/CodeDeployHook_${ProjectName}-${Env}-online-prewarm"
+      RetentionInDays: !Ref LogRetentionDays
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  PrewarmHookRole:
+    Type: AWS::IAM::Role
+    Properties:
+      Path: !Sub "/${ProjectName}/"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: prewarm-hook
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub "${PrewarmHookLogGroup.Arn}:*"
+              - Sid: InvokeOnlineVersions
+                Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource:
+                  - !GetAtt Function.Arn
+                  - !Sub "${Function.Arn}:*"
+              - Sid: ReportHookStatus
+                Effect: Allow
+                Action:
+                  - codedeploy:GetDeployment
+                  - codedeploy:PutLifecycleEventHookExecutionStatus
+                # ARN armado con Sub (sin Ref al DeploymentGroup) para no crear un ciclo.
+                Resource: !Sub "arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:deploymentgroup:${ProjectName}-${Env}-online/live"
+              - Sid: ReadAppSpec
+                Effect: Allow
+                Action: codedeploy:GetApplicationRevision
+                Resource: !Sub "arn:${AWS::Partition}:codedeploy:${AWS::Region}:${AWS::AccountId}:application:${ProjectName}-${Env}-online"
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+
+  PrewarmHookFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "CodeDeployHook_${ProjectName}-${Env}-online-prewarm"
+      Description: !Sub "BeforeAllowTraffic: pre-calienta la version nueva de ${ProjectName}-${Env}-online"
+      PackageType: Image
+      Architectures: [x86_64]
+      Code:
+        ImageUri: !Sub
+          - "${RepoUri}:${ImageTag}"
+          - RepoUri: { "Fn::ImportValue": !Sub "${BaseStackName}-OnlineRepositoryUri" }
+      ImageConfig:
+        Command: [attrition.serving.prewarm_hook.handler]
+      Role: !GetAtt PrewarmHookRole.Arn
+      MemorySize: 512
+      Timeout: 900
+      LoggingConfig:
+        LogGroup: !Ref PrewarmHookLogGroup
+        LogFormat: Text
+      Environment:
+        Variables:
+          TARGET_FUNCTION_NAME: !Ref Function
+          PREWARM_CONCURRENCY: !Ref PrewarmConcurrency
+          PREWARM_TIMEOUT_S: !Ref PrewarmTimeoutSeconds
+      Tags:
+        - { Key: Project, Value: !Ref ProjectName }
+        - { Key: Env, Value: !Ref Env }
+        - { Key: ImageTag, Value: !Ref ImageTag }
+
   LiveAlias:
     Type: AWS::Lambda::Alias
     UpdatePolicy:
       CodeDeployLambdaAliasUpdate:
         ApplicationName: !Ref CodeDeployApplication
         DeploymentGroupName: !Ref DeploymentGroup
+        BeforeAllowTrafficHook: !Ref PrewarmHookFunction
     Properties:
       FunctionName: !Ref Function
       FunctionVersion: !GetAtt FunctionVersion.Version
