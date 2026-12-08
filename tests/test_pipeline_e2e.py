@@ -77,6 +77,13 @@ def test_registered_model_is_calibrated(trained):
     client = get_client(cfg)
     mv = client.get_model_version(cfg.registry.model_name, meta["model_version"])
     assert mv.tags["calibration"] == "sigmoid" and "test_ece" in mv.tags
+    # el modelo registrado no usa DICTAMEN, IDs ni fechas
+    from attrition.features import expected_feature_names
+
+    names = expected_feature_names(model)
+    assert names and summary["n_features"] == len(names)
+    assert not [n for n in names if "dictamen" in n.lower() or "procede" in n.lower()]
+    assert not {"ID_CORRELATIVO", "CODMES", "ATTRITION"} & set(names)
 
 
 def test_registry_aliases_and_load(trained):

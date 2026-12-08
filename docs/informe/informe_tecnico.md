@@ -101,15 +101,20 @@ que el mes de referencia es 202408 (requerimientos en 202403-202408). Se corrige
 declarativo en config (`codmes_aliases: {201208: 202408}`) en lugar de parchar el código.
 
 **Feature engineering** (`src/attrition/features.py`, funciones puras; **la misma**
-`build_features` en entrenamiento, batch y API): 150 variables.
+`build_features` en entrenamiento, batch y API): 144 variables.
 
 | Grupo | Ejemplos | N |
 |---|---|---|
 | Estáticas | EDAD, ANTIGUEDAD, FLG_NOMINA, rangos de ingreso/saldo/productos (+ versión ordinal) | 11 |
 | Series de 6 meses (saldos, seguro, accesos a 3 canales, entidades, saldo en otras entidades) | media, desv., min, max, pendiente, último/media, delta, reciente vs. antiguo, meses activos + valores crudos | 114 |
-| Requerimientos en [mes0-5, mes0] | total, por tipo, dictamen y producto; reclamos "no procede"; recencia | 25 |
+| Requerimientos en [mes0-5, mes0] | total, por tipo y producto; productos/submotivos distintos; recencia | 19 |
 
-Los requerimientos posteriores al mes de referencia se descartan (evita *data leakage*). La
+Como pide la guía, los requerimientos se cuentan por cliente en el mes de corte (`CODMES`) y los
+cinco anteriores, se agregan **antes** de unir con clientes y quien no registra eventos queda en
+0; los posteriores al mes de corte se descartan. IDs y fechas no son predictores. **Se excluye
+DICTAMEN siguiendo la guía: es el resultado del requerimiento y puede no estar disponible al
+momento de puntuar (riesgo de fuga).** Costo medido: AUC test 0.8394 -> 0.8391 (-0.0003); el
+modelo apenas lo usaba (0.5 % de la ganancia, mejor variable en el puesto 72). La
 imputación (mediana) y el *one-hot encoding* se ajustan **solo con train** dentro de un
 `Pipeline` de scikit-learn que viaja con el modelo registrado.
 
@@ -144,38 +149,41 @@ Split 33 600 / 11 200 / 11 200. Selección por AUC en valid; el test se evalúa 
 
 | Modelo | AUC train | AUC valid | Gap (train-valid) | KS valid | Captura top 20 % (valid) |
 |------------------------------------|----------|----------|--------------------------|----------|--------------|
-| Regresión logística | 0.801 | 0.797 | 0.004 | 0.462 | 54.5 % |
-| Random Forest | 0.851 | 0.822 | 0.029 | 0.505 | 57.3 % |
-| LightGBM | 0.870 | 0.836 | 0.033 | 0.516 | 59.7 % |
-| HistGradientBoosting | 0.896 | 0.836 | 0.060 (> 0.05: descartado) | 0.518 | 59.9 % |
-| **LightGBM + Optuna (seleccionado)** | 0.874 | **0.838** | 0.036 | 0.519 | 60.5 % |
+| Regresión logística | 0.801 | 0.797 | 0.004 | 0.465 | 54.5 % |
+| Random Forest | 0.851 | 0.822 | 0.029 | 0.504 | 57.4 % |
+| LightGBM | 0.869 | 0.836 | 0.033 | 0.519 | 60.1 % |
+| HistGradientBoosting | 0.877 | 0.834 | 0.043 | 0.516 | 59.3 % |
+| **LightGBM + Optuna (seleccionado)** | 0.877 | **0.838** | 0.039 | 0.519 | 60.3 % |
 
-**Modelo final en test** (LightGBM + Optuna calibrado): AUC **0.839**, Gini 0.679, KS 0.512,
-lift top 10 % 4.03 (captura 40.3 %), captura top 20 % **59.4 %**; al contactar el top 20 %:
-precisión 0.459, recall 0.594, F1 0.518 (corte de score 0.259, exactamente 20.0 % del test).
-Calibración: ECE 0.0104 -> **0.0077**, Brier 0.0969 -> 0.0967. Tasa real de fuga por segmento en
-test: alto (13.0 % de clientes) **56.3 %**, medio (20.2 %) 22.1 %, bajo (66.8 %) 5.5 %: los
+**Modelo final en test** (LightGBM + Optuna calibrado, sin DICTAMEN): AUC **0.839**, Gini 0.678,
+KS 0.514, lift top 10 % 4.06 (captura 40.6 %), captura top 20 % **59.9 %**; al contactar el top
+20 %: precisión 0.463, recall 0.599, F1 0.523 (corte de score 0.259). Con DICTAMEN el mismo
+protocolo daba AUC 0.8394, KS 0.512, precisión/recall 0.459/0.594 y ECE 0.0077: la exclusión no
+tiene costo material. Calibración: ECE 0.0106 -> **0.0088**, Brier 0.0967 -> 0.0966. Tasa real de
+fuga por segmento en test: alto (13.2 % de clientes) **55.9 %**, medio (20.1 %) 22.1 %, bajo
+(66.8 %) 5.5 %: los
 umbrales absolutos ordenan bien el riesgo. Se usa Platt y no regresión isotónica porque esta
 última es escalonada: dejaba solo 65 scores distintos y 483 clientes empatados en el corte, con un
-"top 20 %" que en realidad era el 22 % (con Platt, 11 067 scores distintos y AUC 0.839 vs 0.838).
+"top 20 %" que en realidad era el 22 % (con Platt, el corte es exacto).
 **El modelo final se entrena con el 60 %** y no se reajusta con train+valid: el calibrador debe
 ajustarse con datos que el modelo no vio; el costo medido es ~0.002 AUC (0.839 vs 0.842 de la
 corrida 80/20 anterior).
 
 **Modelo en producción:** en el Model Registry de AWS sigue `bank-attrition` **v1 `@champion` =
 HistGradientBoosting** (AUC test 0.8398, KS 0.516, lift top 10 % 4.0), fijada en
-`config/model.json`; es la que cargan el batch y la API (ver anexo). Las cifras de arriba son del
-último entrenamiento y ese modelo no se registra ni promueve en AWS antes de la presentación. La
+`config/model.json`; es la que cargan el batch y la API (ver anexo). La v1 se entrenó con
+DICTAMEN: el código actual le sigue entregando esas columnas (solo a modelos que las esperan,
+con la definición original) hasta que la nueva versión, registrada con `train.yml`, la reemplace
+vía canary. Las cifras de arriba son del último entrenamiento local. La
 corrección del sesgo de selección surgió en revisión de pares: la v1 se eligió por AUC en test;
 #25 pasó a elegir por CV sobre train y #28 (alexrc1025) a un split de validación dedicado que
 además sirve para calibrar.
 
 **Optuna (bonus B1).** Optimiza AUC por CV 3-fold solo sobre train (15 trials, runs anidados):
-0.8321 -> 0.8333 (+0.0012); en valid, 0.8361 -> 0.8376 (+0.0015). La mejora es menor que la
+0.8316 -> 0.8333 (+0.0017); en valid, 0.8361 -> 0.8378 (+0.0017). La mejora es menor que la
 diferencia entre algoritmos: el *feature engineering* aportó más que el *tuning*, algo habitual
-en datos tabulares. Las variables más importantes son rango de
-ingreso, edad, tendencia del uso de canales (último mes vs. promedio, pendiente), rango de saldo
-pasivo y antigüedad.
+en datos tabulares. Las variables más importantes (ganancia de LightGBM) son rango de saldo
+pasivo, rango de ingreso, antigüedad y la tendencia del uso de canales (último mes vs. promedio).
 
 ## 4.3 Scoring del mes de aplicación (OOT 202408, corrida programada en AWS)
 
@@ -183,8 +191,9 @@ pasivo y antigüedad.
 (coherente con la tasa histórica de 15.5 %); segmentos **alto (p >= 0.35) 1 754 (12.5 %)**,
 medio (0.15-0.35) 2 993 (21.4 %), bajo 9 253 (66.1 %). El decil 1 va de 0.41 a 0.90 de
 probabilidad. A los segmentos alto y medio se les sugiere una oferta por reglas configurables
-(p. ej. "atención preferente" si tuvo reclamos no procedentes, "beneficio por traslado de
-nómina" si no tiene nómina): 4 680 clientes reciben una oferta.
+(p. ej. "beneficio por traslado de nómina" si no tiene nómina): 4 680 clientes reciben una
+oferta. En esa corrida "atención preferente" se activaba con reclamos no procedentes; ahora se
+activa con 2 o más reclamos en la ventana, sin usar DICTAMEN.
 
 ## 4.4 Impacto esperado en el negocio
 

@@ -141,13 +141,13 @@ def ensure_mlflow_env(region: str, mlflow_stack: str) -> None:
 
 
 # Se ejecuta en un proceso aparte con `python -I` (sin este script en sys.path): reproduce la carga
-# de la API (mlflow.sklearn.load_model + build_features + predict_proba).
+# de la API (mlflow.sklearn.load_model + model_features + predict_proba).
 _CHECK_CODE = """
 import json, sys
 import pandas as pd
 import mlflow.sklearn
 from attrition.config import load_config
-from attrition.features import build_features
+from attrition.features import model_features
 from attrition.batch import assign_segment
 model = mlflow.sklearn.load_model(sys.argv[1])
 cfg = load_config(sys.argv[3])
@@ -155,7 +155,7 @@ req = json.load(open(sys.argv[2]))
 cli = pd.DataFrame([req["cliente"]])
 reqs = pd.DataFrame([{**r, "ID_CORRELATIVO": req["cliente"]["ID_CORRELATIVO"]}
                      for r in req["requerimientos"]])
-X = build_features(cli, reqs, cfg.features, cfg.data)
+X = model_features(cli, reqs, cfg.features, cfg.data, model)
 p = float(model.predict_proba(X)[:, 1][0])
 print(json.dumps({"model": repr(model)[:80], "prob": round(p, 6),
                   "segmento": str(assign_segment([p], cfg.scoring)[0])}))
@@ -193,14 +193,14 @@ def high_risk_rate(model: Any, floor: float | None) -> tuple[float, float, int] 
     import pandas as pd
 
     from attrition.config import load_config
-    from attrition.features import build_features
+    from attrition.features import model_features
 
     cfg = load_config(str(ROOT / "config" / "config.yaml"))
     cli = pd.read_csv(clientes)
     reqs_path = clientes.with_name("oot_requerimientos_sample.csv")
     reqs = pd.read_csv(reqs_path) if reqs_path.exists() else None
-    X = build_features(
-        cli.drop(columns=["ATTRITION"], errors="ignore"), reqs, cfg.features, cfg.data
+    X = model_features(
+        cli.drop(columns=["ATTRITION"], errors="ignore"), reqs, cfg.features, cfg.data, model
     )
     p = model.predict_proba(X)[:, 1]
     alto = cfg.scoring.segments.alto

@@ -4,6 +4,8 @@ import pytest
 
 from attrition.data import normalize_codmes
 from attrition.features import (
+    LEGACY_DICTAMEN_FEATURES,
+    align_to_model,
     build_features,
     feature_names_requerimientos,
     get_target,
@@ -78,13 +80,105 @@ def test_requerimientos_aggregation_and_window(cfg):
     assert r1["req_n_total"] == 2
     assert r1["req_n_tipo_reclamo"] == 1 and r1["req_n_tipo_solicitud"] == 1
     assert r1["req_n_producto_producto_20"] == 1 and r1["req_n_producto_otros"] == 1
-    assert r1["req_n_reclamo_no_procede"] == 1
     assert r1["req_months_since_last"] == 0
     assert r1["req_n_last_1m"] == 1 and r1["req_n_last_3m"] == 2
-    assert r1["req_ratio_reclamo_no_procede"] == 1.0
     # cliente sin requerimientos
     assert r2["req_n_total"] == 0 and r2["req_has_any"] == 0
     assert r2["req_months_since_last"] == cfg.features.window_months
+
+
+def test_requerimientos_window_is_cutoff_plus_5_previous(cfg):
+    """Guia: mes de corte (CODMES) + los cinco anteriores; fuera de eso no cuenta."""
+    ref = pd.Series([202408], index=pd.Index([1], name="ID_CORRELATIVO"))
+    months = [202402, 202403, 202404, 202405, 202406, 202407, 202408, 202409]
+    req = pd.DataFrame(
+        {
+            "ID_CORRELATIVO": [1] * len(months),
+            "CODMES": months,
+            "TIPO_REQUERIMIENTO2": ["Reclamo"] * len(months),
+            "PRODUCTO_SERVICIO_2": ["Producto 20"] * len(months),
+            "SUBMOTIVO_2": ["S1"] * len(months),
+        }
+    )
+    out = requerimientos_features(req, ref, cfg.features).loc[1]
+    assert cfg.features.window_months == 6
+    assert out["req_n_total"] == 6  # 202403..202408 (202402 muy antiguo, 202409 futuro)
+    assert out["req_n_tipo_reclamo"] == 6
+    # cruce de anio: 202501 -> ventana 202408..202501
+    ref2 = pd.Series([202501], index=pd.Index([1], name="ID_CORRELATIVO"))
+    req2 = req.assign(CODMES=[202407, 202408, 202409, 202410, 202411, 202412, 202501, 202502])
+    assert requerimientos_features(req2, ref2, cfg.features).loc[1, "req_n_total"] == 6
+
+
+def test_dictamen_never_in_feature_matrix(cfg, clientes, requerimientos):
+    """DICTAMEN (resultado del requerimiento) no entra a los predictores, venga o no."""
+    assert "DICTAMEN" in requerimientos.columns
+    X = build_features(clientes, requerimientos, cfg.features, cfg.data)
+    assert not [c for c in X.columns if "dictamen" in c.lower() or "procede" in c.lower()]
+    assert not set(LEGACY_DICTAMEN_FEATURES) & set(X.columns)
+    # mismo resultado sin la columna DICTAMEN y con DICTAMEN alterado
+    X_sin = build_features(
+        clientes, requerimientos.drop(columns="DICTAMEN"), cfg.features, cfg.data
+    )
+    pd.testing.assert_frame_equal(X, X_sin)
+    X_alt = build_features(
+        clientes, requerimientos.assign(DICTAMEN="NO PROCEDE"), cfg.features, cfg.data
+    )
+    pd.testing.assert_frame_equal(X, X_alt)
+
+
+def test_dictamen_rejected_in_count_by(cfg):
+    cfg.features.requerimientos.count_by = {"DICTAMEN": ["NO PROCEDE"]}
+    with pytest.raises(ValueError, match="DICTAMEN"):
+        feature_names_requerimientos(cfg.features)
+
+
+class _LegacyModel:
+    """Simula la v1 registrada: espera las features de DICTAMEN."""
+
+    def __init__(self, names):
+        self.feature_names_in_ = np.array(names, dtype=object)
+
+
+def test_align_to_model_adds_legacy_dictamen_only_when_expected(cfg):
+    ref = pd.Series([202408, 202408], index=pd.Index([1, 2], name="ID_CORRELATIVO"))
+    req = pd.DataFrame(
+        {
+            "ID_CORRELATIVO": [1, 1, 1, 1],
+            "CODMES": [202408, 202407, 202406, 202301],
+            "TIPO_REQUERIMIENTO2": ["Reclamo", "Reclamo", "Solicitud", "Reclamo"],
+            "DICTAMEN": ["NO PROCEDE", "PROCEDE TOTAL", None, "NO PROCEDE"],
+            "PRODUCTO_SERVICIO_2": ["Producto 20"] * 4,
+            "SUBMOTIVO_2": ["S1"] * 4,
+        }
+    )
+    X = requerimientos_features(req, ref, cfg.features)
+    # modelo nuevo: sin cambios
+    new = _LegacyModel(list(X.columns))
+    assert align_to_model(X, new, req, ref, cfg.features) is X
+    # modelo legacy: agrega las columnas con la definicion original
+    legacy = _LegacyModel([*X.columns, *LEGACY_DICTAMEN_FEATURES])
+    out = align_to_model(X, legacy, req, ref, cfg.features)
+    r1, r2 = out.loc[1], out.loc[2]
+    assert r1["req_n_dictamen_no_procede"] == 1 and r1["req_n_dictamen_procede_total"] == 1
+    assert r1["req_n_dictamen_otros"] == 1  # DICTAMEN nulo
+    assert r1["req_n_reclamo_no_procede"] == 1
+    assert r1["req_ratio_reclamo_no_procede"] == pytest.approx(0.5)
+    assert (r2[list(LEGACY_DICTAMEN_FEATURES)] == 0).all()
+    assert list(out.columns) == list(legacy.feature_names_in_)  # orden del fit
+    # IDs desordenados en la entrada: cada ratio queda en su cliente
+    req3 = pd.concat(
+        [
+            req.assign(ID_CORRELATIVO=2, DICTAMEN="NO PROCEDE").head(2),  # 2 reclamos NP
+            req,
+        ]
+    )
+    out3 = align_to_model(X, legacy, req3, ref, cfg.features)
+    assert out3.loc[2, "req_ratio_reclamo_no_procede"] == 1.0
+    assert out3.loc[1, "req_ratio_reclamo_no_procede"] == pytest.approx(0.5)
+    # sin DICTAMEN en la entrada (p.ej. request online) no falla: cuenta como "otros"
+    out2 = align_to_model(X, legacy, req.drop(columns="DICTAMEN"), ref, cfg.features)
+    assert out2.loc[1, "req_n_dictamen_otros"] == 3 and out2.loc[1, "req_n_reclamo_no_procede"] == 0
 
 
 def test_requerimientos_empty(cfg):

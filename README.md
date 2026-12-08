@@ -37,14 +37,18 @@ base histórica fugó en los 6 meses siguientes). El negocio consume el modelo d
 - **Atención en canales (online):** el sistema del asesor consulta en tiempo real la probabilidad
   de fuga de un cliente para decidir si ofrecerle una propuesta de retención.
 
-**Resultados del último entrenamiento (protocolo train/valid/test 60/20/20: `lightgbm_optuna`
-elegido por AUC en valid = 0.838 y calibrado con Platt sobre valid; el test de 11 200 clientes se
-evalúa una sola vez). En AWS sigue sirviendo `bank-attrition` v1 `@champion` = HistGradientBoosting
-(AUC test 0.840, KS 0.516), fijada en `config/model.json`:**
+**Resultados del último entrenamiento (protocolo train/valid/test 60/20/20, sin DICTAMEN:
+`lightgbm_optuna` elegido por AUC en valid = 0.838 y calibrado con Platt sobre valid; el test de
+11 200 clientes se evalúa una sola vez). En AWS sigue sirviendo `bank-attrition` v1 `@champion` =
+HistGradientBoosting (AUC test 0.840, KS 0.516), fijada en `config/model.json` hasta que la nueva
+versión pase el canary:**
 
 | AUC | Gini | KS | Lift top 10 % | Captura top 10 % | Captura top 20 % | Precisión top 20 % | ECE |
 |---|---|---|---|---|---|---|---|
-| **0.839** | 0.679 | 0.512 | 4.03 | **40.3 %** | **59.4 %** | 0.459 | 0.008 |
+| **0.839** | 0.678 | 0.514 | 4.06 | **40.6 %** | **59.9 %** | 0.463 | 0.009 |
+
+Se excluye DICTAMEN siguiendo la guía: es el resultado del requerimiento y puede no estar
+disponible al momento de puntuar (riesgo de fuga). Costo: AUC test 0.8394 -> 0.8391.
 
 Contactando al 20 % de clientes con mayor score se alcanza el 60 % de las fugas (3 veces más
 eficiente que al azar). Detalle y comparación de 5 modelos en el [informe](docs/informe/informe_tecnico.md#4-modelado).

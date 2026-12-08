@@ -15,7 +15,7 @@ import pandas as pd
 from attrition import io
 from attrition.config import ScoringConfig, Settings
 from attrition.data import load_raw
-from attrition.features import build_features
+from attrition.features import model_features
 from attrition.logging_utils import get_logger
 from attrition.metrics import score_distribution_stats
 from attrition.monitoring import drift_report, publish_cloudwatch, render_html
@@ -138,7 +138,7 @@ def score_period(
         model, model_meta = load_model_by_alias(cfg)
     model_meta = model_meta or {}
     raw = load_raw(cfg, "oot", period)
-    X = build_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data)
+    X = model_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data, model)
     prob = model.predict_proba(X)[:, 1]
     scores = build_scores_frame(X.index, prob, cfg, period, model_meta, features=X)
     outputs = write_scores(scores, cfg, period)
@@ -207,7 +207,7 @@ def run_drift(
         if model is None:
             model, model_meta = load_model_by_alias(cfg)
         raw = load_raw(cfg, "oot", period)
-        features = build_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data)
+        features = model_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data, model)
         scores = model.predict_proba(features)[:, 1]
     model_meta = model_meta or {}
     if reference is None:
