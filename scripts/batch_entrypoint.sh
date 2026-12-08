@@ -5,7 +5,8 @@
 #    (por defecto America/Lima), p.ej. el 1 de dic-2026 procesa 202611.
 #  - SKIP_DRIFT=true agrega --skip-drift.
 #  - CLOUDWATCH_METRICS_ENABLED / CLOUDWATCH_NAMESPACE, DATA_SOURCE, SCORING_OUTPUT, DATA_BUCKET,
-#    MODEL_NAME, MODEL_ALIAS, MLFLOW_TRACKING_URI: los lee directamente el paquete
+#    MODEL_NAME, MODEL_VERSION (version fija de config/model.json; vacio = MODEL_ALIAS), MODEL_ALIAS,
+#    MLFLOW_TRACKING_URI: los lee directamente el paquete
 #    (attrition.config.ENV_OVERRIDES), no hace falta derivar la configuracion.
 #  - Con argumentos: los pasa tal cual al CLI, p.ej. `docker run img drift --period 202611`.
 set -euo pipefail
@@ -50,6 +51,11 @@ if [[ "${SKIP_DRIFT:-false}" == "true" ]]; then
   args+=(--skip-drift)
 fi
 
-log "env=${ENV:-local} bucket=${DATA_BUCKET:-<unset>} model=${MODEL_NAME:-bank-attrition}@${MODEL_ALIAS:-champion} cloudwatch=${CLOUDWATCH_METRICS_ENABLED:-false}"
+if [[ -n "${MODEL_VERSION:-}" ]]; then
+  model_ref="${MODEL_NAME:-bank-attrition}/${MODEL_VERSION}"
+else
+  model_ref="${MODEL_NAME:-bank-attrition}@${MODEL_ALIAS:-champion}"
+fi
+log "env=${ENV:-local} bucket=${DATA_BUCKET:-<unset>} model=${model_ref} cloudwatch=${CLOUDWATCH_METRICS_ENABLED:-false}"
 log "running: attrition ${args[*]}"
 exec attrition "${args[@]}"

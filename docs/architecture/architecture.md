@@ -114,7 +114,7 @@ sequenceDiagram
     else no lo supera
         RG->>RG: se mantiene el champion (N queda como challenger)
     end
-    Note over RG: batch y API cargan models:/bank-attrition@champion en runtime: no requieren redeploy
+    Note over RG: en AWS batch y API cargan la version fija de config/model.json (MODEL_VERSION). El alias @champion solo aplica si MODEL_VERSION esta vacio
 ```
 
 ## 3. Secuencia: inferencia batch y online

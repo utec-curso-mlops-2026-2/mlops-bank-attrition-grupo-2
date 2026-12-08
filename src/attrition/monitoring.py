@@ -176,9 +176,18 @@ alerta={summary["n_alerta"]}, critico={summary["n_critico"]}</p>
 
 
 def publish_cloudwatch(
-    summary: dict[str, Any], mcfg: MonitoringConfig, period: str, model_name: str, region: str
+    summary: dict[str, Any],
+    mcfg: MonitoringConfig,
+    period: str,
+    model_name: str,
+    region: str,
+    model_version: str | None = None,
 ) -> bool:
-    """Publica max_psi / n_critico / score_psi en CloudWatch (solo si esta habilitado)."""
+    """Publica max_psi / n_critico / score_psi en CloudWatch (solo si esta habilitado).
+
+    Las series con dimensiones (ModelName, Period) alimentan la alarma de drift; si se conoce la
+    version del modelo se publica ademas `max_psi` con (ModelName, Period, ModelVersion) como
+    evidencia de que version puntuo (serie aparte: no altera la alarma)."""
     if not mcfg.cloudwatch.enabled:
         return False
     import boto3
@@ -190,6 +199,9 @@ def publish_cloudwatch(
     ]
     if summary.get("score_psi") is not None:
         data.append({"MetricName": "score_psi", "Value": summary["score_psi"], "Dimensions": dims})
+    if model_version:
+        vdims = [*dims, {"Name": "ModelVersion", "Value": str(model_version)}]
+        data.append({"MetricName": "max_psi", "Value": summary["max_psi"], "Dimensions": vdims})
     boto3.client("cloudwatch", region_name=region).put_metric_data(
         Namespace=mcfg.cloudwatch.namespace, MetricData=data
     )

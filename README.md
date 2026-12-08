@@ -43,7 +43,7 @@ base histórica fugó en los 6 meses siguientes). El negocio consume el modelo d
 v2 (este modelo, entrenado en AWS con `train.yml`; mismas métricas que la corrida local), fijada en
 `config/model.json` y promovida por canary (deployment `d-XRDOSCY8N`, ver
 [`docs/evidencias/README.md`](docs/evidencias/README.md)); reemplazó a la v1 = HistGradientBoosting
-con DICTAMEN (AUC test 0.840). El batch carga `@champion`, que sigue en v1 hasta mover el alias:**
+con DICTAMEN (AUC test 0.840). El batch también lee la versión de `config/model.json` (`MODEL_VERSION`) desde su próximo despliegue:**
 
 | AUC | Gini | KS | Lift top 10 % | Captura top 10 % | Captura top 20 % | Precisión top 20 % | ECE |
 |---|---|---|---|---|---|---|---|
@@ -110,8 +110,8 @@ variables de entorno sobreescriben lo necesario por entorno:
 | `ATTRITION_CONFIG` | ruta del YAML | `/app/config/config.yaml` |
 | `MLFLOW_TRACKING_URI` (+ `MLFLOW_TRACKING_USERNAME/PASSWORD`) | `mlflow.tracking_uri` | `http://<eip>:5000` |
 | `DATA_SOURCE` / `SCORING_OUTPUT` / `DATA_BUCKET` | origen de datos / destino de salidas | `s3` / `s3` / `utec-bank-attrition-data-...` |
-| `MODEL_NAME` / `MODEL_ALIAS` | modelo y alias que cargan batch y API | `bank-attrition` / `champion` |
-| `MODEL_VERSION` | versión fija que carga la API (`models:/<name>/<version>`); vacío = usa `MODEL_ALIAS`. En AWS la inyecta el CD desde `config/model.json` | `1` |
+| `MODEL_NAME` / `MODEL_ALIAS` | modelo y alias de respaldo de batch y API (solo si `MODEL_VERSION` está vacío) | `bank-attrition` / `champion` |
+| `MODEL_VERSION` | versión fija que cargan la API **y el batch** (`models:/<name>/<version>`); vacío = usa `MODEL_ALIAS`. En AWS la inyecta el CD desde `config/model.json` en la Lambda y en la task definition del batch | `2` |
 | `CLOUDWATCH_METRICS_ENABLED` / `CLOUDWATCH_NAMESPACE` | publicación de métricas de drift | `true` / `UTEC/BankAttrition` |
 | `PREDICTION_METRICS_ENABLED` / `PREDICTION_METRICS_NAMESPACE` | métricas EMF por predicción de la API (compuerta del canary); por defecto solo en Lambda | `true` / `UTEC/BankAttrition/Online` |
 | `FEATURE_STORE_ENABLED` / `FEATURE_GROUP_NAME` / `FEATURE_STORE_ROLE_ARN` | SageMaker Feature Store | `true` / ... |
@@ -154,10 +154,11 @@ make compose-batch PERIOD=202408                   # contenedor batch (ver docs/
 | Release | Merge a `master` -> `release-please.yml` (PR `chore: release x.y.z`) | Tag SemVer `vX.Y.Z`, GitHub Release, `CHANGELOG.md` |
 | Batch | Automático: EventBridge Scheduler día 1 06:00 (America/Lima). Manual: comando `RunTaskCommand` (output del stack batch) | `s3://<bucket>/scores/<yyyymm>/`, `monitoring/<yyyymm>/`, logs en CloudWatch |
 | Online | API Gateway -> Lambda (URL = output `ApiUrl`) | `/health`, `/model-info`, `/predict` |
-| Promover modelo a la API | PR que edita `config/model.json` (`"version"`) -> merge -> CD | Nueva versión de la Lambda + canary 10 % / 5 min con rollback automático (errores, 5XX y **calidad del modelo**) |
+| Promover modelo (API + batch) | PR que edita `config/model.json` (`"version"`) -> merge -> CD | API: nueva versión de la Lambda + canary 10 % / 5 min con rollback automático (errores, 5XX y **calidad del modelo**). Batch: nueva revisión de la task definition con `MODEL_VERSION`; la próxima ejecución usa esa versión |
 
-**Cómo promover un modelo a la API online.** La versión servida en producción se fija en
-[`config/model.json`](config/model.json) (fuente única de verdad), no en el alias del registry:
+**Cómo promover un modelo.** La versión servida en producción se fija en
+[`config/model.json`](config/model.json) (fuente única de verdad), no en el alias del registry. Un
+solo PR cambia **la API online (con canary) y el batch** (próxima ejecución programada o manual):
 
 1. Entrenar/promover en MLflow como siempre (`attrition train` / `attrition promote`) y anotar la
    versión nueva (p. ej. `2`).
@@ -167,6 +168,13 @@ make compose-batch PERIOD=202408                   # contenedor batch (ver docs/
    de la Lambda y CodeDeploy hace el canary (10 % por 5 min) con rollback automático por alarmas.
    `/health` (`model_target`, `model_version`) y `/predict` (`version_modelo`) muestran qué versión
    respondió. Rollback = revertir el PR.
+   En el mismo deploy el stack batch recibe `ModelVersion=2` (env `MODEL_VERSION` de la task
+   definition, nueva revisión a la que apunta el schedule). El batch **no tiene canary**: es offline,
+   la próxima ejecución simplemente puntúa con la versión nueva; rollback = revertir el PR (la
+   ejecución siguiente vuelve a la versión anterior). Los scores (`version_modelo`, `run_id`), el
+   reporte de drift (`model_version`, `model_uri`, `reference_run_id`), los tags de MLflow y la
+   métrica `max_psi` con dimensión `ModelVersion` muestran qué versión puntuó; la referencia de drift
+   es la del run de entrenamiento de esa misma versión.
 4. Durante el canary, generar tráfico para que la compuerta de calidad tenga datos y se vea el
    reparto: `make traffic` (1500 requests en 5 min con clientes reales del OOT; `DRY_RUN=1` solo
    muestra el plan). Imprime cuántas respuestas dio cada `version_modelo` y su tasa de "alto".
@@ -187,7 +195,7 @@ El umbral vive junto a la versión en [`config/model.json`](config/model.json):
 Al promover un modelo cuyo comportamiento esperado cambia, recalcular el baseline y ajustar el
 umbral en el mismo PR. Explicación con diagrama: [`docs/mlops/canary_modelo.md`](docs/mlops/canary_modelo.md).
 
-El batch sigue usando el alias (`MODEL_ALIAS`, `@champion`).
+Batch y API leen la misma versión de `config/model.json`; el alias (`MODEL_ALIAS`, `@champion`) solo se usa si `MODEL_VERSION` está vacío (p. ej. en local).
 | Apagar | `make teardown` (conserva base y datos) | Sin costo de cómputo |
 
 ## 5. Cómo invocar el endpoint

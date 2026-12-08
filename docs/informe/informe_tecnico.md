@@ -265,8 +265,9 @@ stack batch hacía rollback); #16 el smoke test fallaba por `read` sin salto de 
 CodeDeploy mueve el alias `live` con canary 10 % (5 o 10 min, variable `ONLINE_DEPLOYMENT_PREFERENCE`),
 con *rollback* automático si salta `api-5xx`, `lambda-errors` o la **alarma de calidad**
 `model-high-risk`: % de predicciones "alto" de la versión nueva > `max_high_risk_rate` con >= 30
-predicciones/min, **2 de 2 minutos**. **Nuevo modelo online:** la API fija la versión en
-`config/model.json`; promoverla es un PR que cambia ese archivo (rollback = revertir el PR).
+predicciones/min, **2 de 2 minutos**. **Nuevo modelo:** la API online y el batch leen la misma
+versión fija de `config/model.json`; promoverla es un PR que cambia ese archivo (online con canary,
+el batch la usa desde su próxima ejecución; rollback = revertir el PR).
 
 **Evidencia en AWS.** Online: `POST /predict` del cliente 31419 devolvió `probabilidad_fuga`
 0.547646, segmento `alto`, `regla_oferta` `atencion_preferente`, `version_modelo` "1",

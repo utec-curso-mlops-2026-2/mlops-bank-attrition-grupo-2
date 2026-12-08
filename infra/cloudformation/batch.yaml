@@ -15,7 +15,7 @@ Metadata:
       - Label: { default: "Red (sin NAT: IP publica)" }
         Parameters: [VpcId, SubnetIds, AssignPublicIp]
       - Label: { default: "Modelo" }
-        Parameters: [ModelName, ModelAlias, MlflowTrackingUri, MlflowAuthSecretArn]
+        Parameters: [ModelName, ModelVersion, ModelAlias, MlflowTrackingUri, MlflowAuthSecretArn]
       - Label: { default: "Programacion y monitoreo" }
         Parameters:
           [ScheduleExpression, ScheduleTimezone, ScheduleState, PsiAlarmThreshold, PublishMetrics]
@@ -59,9 +59,18 @@ Parameters:
   ModelName:
     Type: String
     Default: bank-attrition
+  ModelVersion:
+    Type: String
+    Default: ""
+    AllowedPattern: "^[0-9]*$"
+    ConstraintDescription: Version numerica del registry o vacio.
+    Description: >-
+      Version FIJA del registry que usa el batch (env MODEL_VERSION; la inyecta el CD desde
+      config/model.json, misma fuente que la API online). Vacio = se usa ModelAlias.
   ModelAlias:
     Type: String
     Default: champion
+    Description: Alias de respaldo (solo si ModelVersion esta vacio).
   MlflowTrackingUri:
     Type: String
     Default: ""
@@ -102,6 +111,7 @@ Parameters:
 Conditions:
   UseImportedUri: !Equals [!Ref MlflowTrackingUri, ""]
   UseImportedSecret: !Equals [!Ref MlflowAuthSecretArn, ""]
+  HasModelVersion: !Not [!Equals [!Ref ModelVersion, ""]]
 
 Resources:
   Cluster:
@@ -249,6 +259,9 @@ Resources:
             - { Name: AWS_REGION, Value: !Ref AWS::Region }
             - { Name: MODEL_NAME, Value: !Ref ModelName }
             - { Name: MODEL_ALIAS, Value: !Ref ModelAlias }
+            # Vacio -> el paquete lo ignora y carga por MODEL_ALIAS. Cambiarlo reemplaza la task
+            # definition (nueva revision) y el schedule apunta a ella via !Ref TaskDefinition.
+            - { Name: MODEL_VERSION, Value: !Ref ModelVersion }
             - { Name: DATA_SOURCE, Value: s3 }
             - { Name: SCORING_OUTPUT, Value: s3 }
             - { Name: CLOUDWATCH_METRICS_ENABLED, Value: !Ref PublishMetrics }
@@ -287,6 +300,7 @@ Resources:
         - { Key: Project, Value: !Ref ProjectName }
         - { Key: Env, Value: !Ref Env }
         - { Key: ImageTag, Value: !Ref ImageTag }
+        - { Key: ModelVersion, Value: !If [HasModelVersion, !Ref ModelVersion, !Sub "alias-${ModelAlias}"] }
 
   # ---------------------------------------------------------------- Scheduler
   SchedulerRole:
@@ -457,6 +471,12 @@ Outputs:
     Export: { Name: !Sub "${AWS::StackName}-TaskDefinitionArn" }
   TaskSecurityGroupId:
     Value: !Ref TaskSecurityGroup
+  BatchModel:
+    Description: Modelo que carga el batch (version fija de config/model.json o alias de respaldo).
+    Value: !If
+      - HasModelVersion
+      - !Sub "models:/${ModelName}/${ModelVersion}"
+      - !Sub "models:/${ModelName}@${ModelAlias}"
   ScheduleName:
     Value: !Ref MonthlySchedule
   RunTaskCommand:

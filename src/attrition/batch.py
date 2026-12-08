@@ -83,7 +83,7 @@ def build_scores_frame(
             "fecha_score": scored_at.date().isoformat(),
             "periodo": str(period),
             "version_modelo": str(model_meta.get("model_version")),
-            "model_alias": str(model_meta.get("model_alias")),
+            "model_alias": str(model_meta.get("model_alias") or ""),
             "run_id": str(model_meta.get("run_id")),
         }
     )
@@ -109,6 +109,16 @@ def write_scores(df: pd.DataFrame, cfg: Settings, period: str) -> list[str]:
     return written
 
 
+def model_tags(model_meta: dict[str, Any]) -> dict[str, str]:
+    """Tags MLflow que identifican el modelo que puntuo (version fija o alias)."""
+    return {
+        "model_version": str(model_meta.get("model_version")),
+        "model_alias": str(model_meta.get("model_alias") or ""),
+        "model_uri": str(model_meta.get("model_uri") or ""),
+        "model_run_id": str(model_meta.get("run_id") or ""),
+    }
+
+
 def load_drift_reference(run_id: str) -> dict[str, Any]:
     """Descarga `monitoring/drift_reference.json` del run que entreno el modelo."""
     import mlflow
@@ -129,13 +139,13 @@ def score_period(
     """Lee OOT del periodo, construye features (misma funcion que train), predice y escribe."""
     import mlflow
 
-    from attrition.registry import load_model_by_alias
+    from attrition.registry import load_serving_model
     from attrition.tracking import base_tags, setup_mlflow
 
     t0 = time.perf_counter()
     setup_mlflow(cfg)
     if model is None:
-        model, model_meta = load_model_by_alias(cfg)
+        model, model_meta = load_serving_model(cfg)
     model_meta = model_meta or {}
     raw = load_raw(cfg, "oot", period)
     X = model_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data, model)
@@ -158,8 +168,7 @@ def score_period(
             {
                 **base_tags(cfg, data_period=period),
                 "pipeline_step": "batch_scoring",
-                "model_version": str(model_meta.get("model_version")),
-                "model_alias": str(model_meta.get("model_alias")),
+                **model_tags(model_meta),
             }
         )
         for key, uri in raw.uris.items():
@@ -199,13 +208,13 @@ def run_drift(
     """PSI de variables y score del periodo vs referencia de entrenamiento del modelo en uso."""
     import mlflow
 
-    from attrition.registry import load_model_by_alias
+    from attrition.registry import load_serving_model
     from attrition.tracking import base_tags, setup_mlflow
 
     setup_mlflow(cfg)
     if features is None or scores is None or model_meta is None:
         if model is None:
-            model, model_meta = load_model_by_alias(cfg)
+            model, model_meta = load_serving_model(cfg)
         raw = load_raw(cfg, "oot", period)
         features = model_features(raw.clientes, raw.requerimientos, cfg.features, cfg.data, model)
         scores = model.predict_proba(features)[:, 1]
@@ -220,6 +229,10 @@ def run_drift(
         {
             "period": period,
             "model_version": model_meta.get("model_version"),
+            "model_alias": model_meta.get("model_alias"),
+            "model_uri": model_meta.get("model_uri"),
+            # run de entrenamiento del modelo servido: de ahi sale drift_reference.json
+            "reference_run_id": model_meta.get("run_id"),
             "generated_at": datetime.now(UTC).isoformat(),
         }
     )
@@ -238,7 +251,7 @@ def run_drift(
             {
                 **base_tags(cfg, data_period=period),
                 "pipeline_step": "drift",
-                "model_version": str(model_meta.get("model_version")),
+                **model_tags(model_meta),
                 "estado_global": summary["estado_global"],
             }
         )
@@ -259,7 +272,12 @@ def run_drift(
             (d / "drift_summary.json").write_text(json.dumps(summary, indent=2, default=str))
             mlflow.log_artifacts(str(d), artifact_path="drift")
     summary["cloudwatch_published"] = publish_cloudwatch(
-        summary, cfg.monitoring, period, cfg.registry.model_name, region
+        summary,
+        cfg.monitoring,
+        period,
+        cfg.registry.model_name,
+        region,
+        model_version=model_meta.get("model_version"),
     )
     log.info(
         "drift calculado",

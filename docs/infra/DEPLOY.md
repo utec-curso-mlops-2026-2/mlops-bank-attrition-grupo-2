@@ -131,7 +131,7 @@ El batch (ECS `secrets`) y la Lambda (dynamic reference `{{resolve:secretsmanage
 | `SUBNET_IDS` | `subnet-a,subnet-b` | cd (batch, lista separada por comas) |
 | `DATA_BUCKET` | output `DataBucketName` | train (lee `raw/` de S3; vacío = datos locales del repo) |
 | `MODEL_NAME` | `bank-attrition` | train/cd |
-| `MODEL_ALIAS` | `champion` | train/cd |
+| `MODEL_ALIAS` | `champion` | train/cd (respaldo: la versión servida por batch y API sale de `config/model.json` -> `MODEL_VERSION`) |
 | `RETRAIN_ENABLED` | `true` / `false` | habilita el cron mensual de `train.yml` (bonus B2) |
 | `ONLINE_DEPLOYMENT_PREFERENCE` | `CodeDeployDefault.LambdaCanary10Percent5Minutes` | estrategia de despliegue de la Lambda |
 | `BATCH_SCHEDULE_STATE` | `ENABLED` / `DISABLED` | activa/pausa el schedule mensual |
@@ -179,7 +179,7 @@ Flujo: rama corta (`feat/*`, `fix/*`, `bot/<personalidad>/*`) -> PR a `master` -
 | Ver scores / drift | `s3://<bucket>/scores/<yyyymm>/`, `s3://<bucket>/monitoring/<yyyymm>/` |
 | Reentrenar | Actions > Train (manual) o cron mensual si `RETRAIN_ENABLED=true` |
 | Cambiar el modelo servido (API online) | PR que edita `"version"` en `config/model.json` -> merge -> CD despliega `ModelVersion` -> versión nueva de la Lambda -> canary de CodeDeploy con rollback. Rollback manual = revertir el PR. Con `ModelVersion` vacío la API vuelve a cargar `@<ModelAlias>` en runtime (sin canary) |
-| Cambiar el modelo servido (batch) | `attrition promote` (alias `champion`); el batch lo lee en runtime en cada ejecución, sin redeploy |
+| Cambiar el modelo servido (batch) | El mismo PR de `config/model.json`: el CD pasa `ModelVersion` al stack batch -> env `MODEL_VERSION` en una nueva revisión de la task definition (el schedule la referencia con `!Ref TaskDefinition`). Sin canary (offline): la próxima ejecución usa la versión nueva. Rollback = revertir el PR. Con `ModelVersion` vacío el batch carga `@<ModelAlias>` en runtime. Verificar: output `BatchModel` del stack o `aws ecs describe-task-definition --task-definition utec-bank-attrition-prod-batch-scoring --query "taskDefinition.containerDefinitions[0].environment[?name=='MODEL_VERSION']"` |
 | Canary de la API | `ONLINE_DEPLOYMENT_PREFERENCE=CodeDeployDefault.LambdaCanary10Percent5Minutes`: 10 % del tráfico 5 min; si salta `online-lambda-errors`, `api-5xx` u `online-model-high-risk` (calidad del modelo), CodeDeploy hace rollback automático. Generar tráfico durante el canary: `make traffic` ([detalle](../mlops/canary_modelo.md)) |
 | Ajustar la compuerta de calidad | `max_high_risk_rate` / `min_predictions` en `config/model.json` (PR) -> parámetros `MaxHighRiskRate` / `MinPredictions` del stack online |
 | Logs | CloudWatch: `/utec-bank-attrition/prod/batch`, `/aws/lambda/utec-bank-attrition-prod-online`, `/utec-bank-attrition/prod/api-access`, `/utec-bank-attrition/prod/mlflow` |
