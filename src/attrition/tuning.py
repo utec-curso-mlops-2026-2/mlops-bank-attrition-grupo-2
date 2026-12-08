@@ -38,10 +38,7 @@ def suggest_params(trial: Any, space: dict[str, dict[str, Any]]) -> dict[str, An
 
 
 def cv_auc_scores(cfg: Settings, pipe: Pipeline, X: pd.DataFrame, y: pd.Series) -> np.ndarray:
-    """AUC por fold con StratifiedKFold SOLO sobre train (mismos folds/semilla que Optuna).
-
-    Lo usan el tuning y la seleccion del mejor modelo: el test nunca participa en decisiones.
-    """
+    """AUC por fold con StratifiedKFold SOLO sobre train (valid y test nunca participan)."""
     cv = StratifiedKFold(cfg.tuning.cv_folds, shuffle=True, random_state=cfg.project.seed)
     return cross_val_score(pipe, X, y, cv=cv, scoring="roc_auc")
 

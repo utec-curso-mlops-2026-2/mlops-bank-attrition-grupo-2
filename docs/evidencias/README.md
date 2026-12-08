@@ -18,6 +18,8 @@ de cuenta se reemplazó por `<ACCOUNT_ID>`). No contienen secretos, tokens ni cr
 ## Capturas (tomadas el 02-03/12/2026)
 
 Guardadas en `docs/evidencias/img/` e incluidas en el anexo del PDF (`./docs/informe/build_pdf.sh`).
+El PDF entregable se genera con `build_pdf.sh` (pandoc + xelatex); `build_pdf_typst.py` (Typst, sin
+LaTeX) es una alternativa opcional con otro estilo.
 En las capturas de consola se taparon el ID de cuenta, el correo de la cuenta y la IP pública del
 servidor MLflow.
 

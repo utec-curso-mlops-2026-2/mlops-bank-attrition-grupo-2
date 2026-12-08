@@ -70,8 +70,21 @@ class FeaturesConfig(_Base):
 
 
 class SplitConfig(_Base):
+    """Particion train / valid / test (fracciones sobre el total).
+
+    train: ajuste de candidatos. valid: seleccion del modelo y ajuste del calibrador.
+    test: intocable, se evalua UNA sola vez con el modelo final (reporte + compuerta).
+    """
+
+    valid_size: float = Field(0.2, gt=0, lt=1)
     test_size: float = Field(0.2, gt=0, lt=1)
     stratify: bool = True
+
+    @model_validator(mode="after")
+    def _fits(self) -> SplitConfig:
+        if self.valid_size + self.test_size >= 0.9:
+            raise ValueError("split.valid_size + split.test_size debe ser < 0.9")
+        return self
 
 
 class PreprocessingConfig(_Base):
@@ -92,8 +105,18 @@ class SelectionConfig(_Base):
 
 
 class EvaluationConfig(_Base):
-    threshold: float = Field(0.5, gt=0, lt=1)
+    # % de la cartera que se contacta (decision de negocio). precision/recall/f1 y la matriz
+    # de confusion se calculan sobre ese top, no con un umbral fijo de probabilidad.
+    contact_pct: float = Field(20, gt=0, lt=100)
     lift_percentiles: list[int] = Field(default_factory=lambda: [10, 20])
+    calibration_bins: int = Field(10, ge=2)
+
+
+class CalibrationConfig(_Base):
+    """Calibracion del modelo elegido sobre valid (los segmentos usan umbrales absolutos)."""
+
+    enabled: bool = True
+    method: Literal["isotonic", "sigmoid"] = "sigmoid"  # Platt: sin empates en el corte top k
 
 
 class TuningConfig(_Base):
@@ -118,6 +141,7 @@ class GateConfig(_Base):
     auc_min: float = 0.70
     ks_min: float = 0.30
     max_overfit_gap: float = 0.05
+    max_ece: float | None = 0.05  # error de calibracion en test (None = no se exige)
     min_improvement: float = 0.0
 
 
@@ -223,6 +247,7 @@ class Settings(_Base):
     models: dict[str, ModelSpec]
     selection: SelectionConfig = Field(default_factory=SelectionConfig)
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
+    calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
     tuning: TuningConfig = Field(default_factory=TuningConfig)
     mlflow: MlflowConfig = Field(default_factory=MlflowConfig)
     registry: RegistryConfig = Field(default_factory=RegistryConfig)

@@ -172,7 +172,8 @@ def performance_decision(
 
 
 def _metrics(y: np.ndarray, p: np.ndarray, cfg: Settings) -> dict[str, float]:
-    m = evaluate(y, p, cfg.evaluation.threshold, [10, 20])
+    ev = cfg.evaluation
+    m = evaluate(y, p, ev.contact_pct, sorted({*ev.lift_percentiles, 10, 20}))
     return {k: round(float(m[k]), 6) for k in ("auc", "ks", "capture_top10", "capture_top20")}
 
 

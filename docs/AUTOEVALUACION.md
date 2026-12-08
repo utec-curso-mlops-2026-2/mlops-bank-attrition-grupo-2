@@ -24,7 +24,7 @@ es el nivel alcanzable al cerrar las brechas listadas.
 | 13 | Demo funcional | 7 | n/a | Excelente | Ensayar guion; video de respaldo. |
 | 14 | Calidad de exposición | 3 | n/a | - | Depende del expositor. |
 | 15 | Defensa individual | 5 | n/a | - | El integrante debe dominar todos los componentes. |
-| B1 | Optuna en MLflow | 3 | **Excelente** | 3/3 | Mejora medida pero modesta (+0.0027 CV AUC). |
+| B1 | Optuna en MLflow | 3 | **Excelente** | 3/3 | Mejora medida pero modesta (+0.0012 CV AUC, +0.0015 AUC valid). |
 | B2 | Reentrenamiento continuo | 4 | Bueno | 3-4/4 | Cron + champion/challenger implementados; falta una ejecución por schedule y disparo por drift. |
 | B3 | Monitoreo automatizado | 3 | Bueno | 3/3 | Simulación implementada; falta ver la alarma en ALARM + email SNS en AWS. |
 

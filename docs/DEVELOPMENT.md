@@ -122,10 +122,28 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
   (los de fuera de ventana o futuros se descartan -> sin fuga de informacion).
 - Anomalia de datos: el train trae `CODMES=201208`, pero sus requerimientos son 202403-202407 y
   el diccionario indica que `_MENOS0` = 202408. Se corrige con `data.codmes_aliases: {201208: 202408}`.
-- Seleccion: max `cv_auc` (StratifiedKFold `tuning.cv_folds` solo sobre train, mismos folds que
-  Optuna) sujeto a `train_auc - cv_auc <= selection.max_overfit_gap`. El test no participa en
-  la seleccion: se usa solo para reportar y para la compuerta del registry (`gate.metric`).
-- Registro: nueva version -> `@challenger`; compuerta `auc_min`, `ks_min`, `max_overfit_gap`;
+- Split estratificado train / valid / test = 60 / 20 / 20 (`split.valid_size`, `split.test_size`,
+  seed 42). El test se separa primero con la misma semilla y fraccion que el split historico
+  80/20, asi el test no cambia entre versiones del pipeline.
+- Seleccion: max `valid_auc` sujeto a `train_auc - valid_auc <= selection.max_overfit_gap`.
+  Optuna (si esta activo) optimiza CV solo sobre train. **El test es intocable**: no participa en
+  la seleccion ni en la calibracion; se evalua una sola vez, con el modelo final.
+- Calibracion (`calibration.method`, default `sigmoid`/Platt; `isotonic` disponible pero crea
+  empates de score en el corte top 20 %, ver §6): el modelo elegido se envuelve en
+  `CalibratedClassifierCV(FrozenEstimator(pipeline))` ajustado sobre valid (no re-entrena el
+  pipeline). Es necesaria porque `scoring.segments` usa umbrales ABSOLUTOS (alto >= 0.35,
+  medio >= 0.15). Se registran `test_brier`/`test_ece` (calibrado) vs `test_brier_raw`/
+  `test_ece_raw`, la curva `evaluation/calibration.png` y la tasa real por segmento en test
+  (`test_tasa_segmento_*`, `evaluation/segments_test.csv`).
+- Metricas de negocio al contactar el top `evaluation.contact_pct` = 20 %: `precision_top20`,
+  `recall_top20` (= `capture_top20`), `f1_top20`, `score_cutoff_top20` y matriz de confusion
+  `confusion_matrix_top.png`. Reemplazan a precision/recall/f1 con umbral 0.5, que no tenia
+  sentido operativo con ~15 % de fuga.
+- MLflow: un run hijo por candidato (metricas train/valid, graficos sobre valid) y un run hijo
+  `final-<modelo>` con el modelo calibrado, metricas de test, `drift_reference.json` y el MLflow
+  Model que se registra.
+- Registro: nueva version -> `@challenger`; compuerta `auc_min`, `ks_min`, `max_overfit_gap`,
+  `max_ece` (calibracion en test; versiones antiguas sin `test_ece` no se penalizan);
   promueve a `@champion` si pasa y supera al champion en `gate.metric` (+`min_improvement`).
 - Referencia de drift (`monitoring/drift_reference.json`: bins por cuantiles de train, categorias,
   distribucion del score train) se guarda en el run del modelo; `score-batch`/`drift` la descargan
@@ -134,54 +152,88 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
 
 ## 6. Resultados reales (corrida local, `attrition train --tune`)
 
-Datos: 56,000 clientes train (tasa de fuga 15.46%), split estratificado 80/20 (seed 42):
-44,800 train / 11,200 test; 150 features; data_version `202408-e2bd96e2ac84`.
-OOT 202408: 14,000 clientes (sin target). Numeros completos en `docs/results/metrics_summary.json`.
+> **Ultimo entrenamiento (protocolo train/valid/test)**, MLflow local. **Produccion en AWS sigue
+> sirviendo `bank-attrition` v1 `@champion` = HistGradientBoosting (AUC test 0.840)**, fijada en
+> `config/model.json`; este modelo no se registra ni se promueve en AWS antes de la presentacion.
 
-| Modelo | AUC train | AUC CV (train, 3-fold) | Gap train-CV | AUC test | Gap train-test | Gini | KS | Lift@10 | Captura@10 | Lift@20 | Captura@20 | Prec@0.5 | Recall@0.5 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| logistic_regression | 0.8006 | 0.7947 ± 0.0040 | 0.0059 | 0.7965 | 0.0041 | 0.5931 | 0.4466 | 3.51 | 35.1% | 2.74 | 54.7% | 0.625 | 0.126 |
-| random_forest | 0.8505 | 0.8221 ± 0.0063 | 0.0284 | 0.8244 | 0.0261 | 0.6489 | 0.4985 | 3.68 | 36.8% | 2.86 | 57.2% | 0.796 | 0.113 |
-| lightgbm | 0.8639 | 0.8343 ± 0.0043 | 0.0296 | 0.8392 | 0.0247 | 0.6784 | 0.5151 | 3.95 | 39.5% | 2.98 | 59.6% | 0.675 | 0.299 |
-| hist_gradient_boosting | 0.8793 | 0.8332 ± 0.0053 | 0.0461 | 0.8398 | 0.0395 | 0.6796 | 0.5156 | 4.01 | 40.1% | 3.01 | 60.2% | 0.682 | 0.312 |
-| **lightgbm_optuna (seleccionado)** | 0.8857 | **0.8369 ± 0.0038** | 0.0488 | 0.8417 | 0.0440 | 0.6835 | 0.5158 | 4.05 | 40.5% | 3.02 | 60.4% | 0.688 | 0.314 |
+Datos: 56,000 clientes train (tasa de fuga 15.46%), split estratificado 60/20/20 (seed 42):
+33,600 train / 11,200 valid / 11,200 test (el mismo test que el split historico 80/20); 150
+features; data_version `202408-e2bd96e2ac84`. OOT 202408: 14,000 clientes (sin target).
+Numeros completos en `docs/results/metrics_summary.json`.
 
-- Criterio (corregido): max `cv_auc` con `overfit_gap_cv_auc = train_auc - cv_auc <= 0.05` ->
-  `lightgbm_optuna` (CV 0.8369). El test solo se reporta y alimenta la compuerta del registry.
-  Antes se elegia por `test_auc` y se reportaba ese mismo test (sesgo de seleccion, detectado en
-  revision de pares). En esta corrida el elegido no cambia y las metricas de test son identicas.
-- Optuna (15 trials, CV 3-fold solo en train): CV AUC 0.8343 -> 0.8369 (+0.0027). Nota: el
-  `cv_auc` de `lightgbm_optuna` usa los mismos folds que optimizo Optuna, por lo que es algo
-  optimista; las diferencias entre los 3 mejores (~0.003) estan dentro de la std entre folds.
-- Historia del registry local: v1 (HGB) champion -> v2 (HGB, mismo AUC; con la regla actual
-  un empate ya no promueve) -> **v3 (lightgbm_optuna) `@champion` y `@challenger`** (0.8417 > 0.8398).
-  Nota: en una primera corrida, LightGBM con hojas grandes tuvo AUC 0.843 pero gap 0.058 y fue
-  descartado por el criterio; se regularizo (num_leaves 15, min_child_samples 200).
-- Batch OOT 202408 (v3): 14,000 scoreados; segmentos alto=1,785 / medio=2,926 / bajo=9,289;
-  score OOT medio 0.156 (p50 0.084, p90 0.410).
-- Consistencia online/batch: el cliente 31419 de `examples/request.json` obtiene 0.491248 en
-  la API y en `scores_202408.csv`.
+Candidatos (seleccion en valid; el test no participa):
 
-Drift (OOT 202408 vs train): estado global **estable**; 150/150 variables estables;
-PSI del score = 0.00059. Top PSI:
+| Modelo | AUC train | AUC valid | Gap train-valid | Gini valid | KS valid | Lift@10 | Captura@10 | Lift@20 | Captura@20 | Prec@top20 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| logistic_regression | 0.8012 | 0.7969 | 0.0043 | 0.5938 | 0.4620 | 3.41 | 34.1% | 2.72 | 54.5% | 0.421 |
+| random_forest | 0.8512 | 0.8222 | 0.0290 | 0.6445 | 0.5049 | 3.79 | 37.9% | 2.87 | 57.3% | 0.443 |
+| lightgbm | 0.8695 | 0.8361 | 0.0334 | 0.6721 | 0.5156 | 3.94 | 39.4% | 2.99 | 59.7% | 0.462 |
+| hist_gradient_boosting | 0.8957 | 0.8356 | **0.0601 (> 0.05, descartado)** | 0.6712 | 0.5181 | 3.91 | 39.1% | 3.00 | 59.9% | 0.463 |
+| **lightgbm_optuna (seleccionado)** | 0.8736 | **0.8376** | 0.0360 | 0.6752 | 0.5189 | 3.95 | 39.5% | 3.03 | 60.5% | 0.468 |
+
+Modelo final `lightgbm_optuna` calibrado (sigmoid/Platt sobre valid), evaluado **una sola vez**
+en test (11,200 clientes):
+
+| Metrica (test) | Valor |
+|---|---|
+| AUC (calibrado = sin calibrar: Platt es monotona) | **0.8394** (gap train-test 0.034) |
+| Gini / KS | 0.679 / 0.512 |
+| Lift / captura top 10 % | 4.03 / 40.3% |
+| Lift / captura top 20 % | 2.97 / 59.4% |
+| Precision / recall / F1 al contactar el top 20 % | 0.459 / 0.594 / 0.518 |
+| `score_cutoff_top20` | 0.259 (20.00% del test con score >= corte; 11,067 scores distintos, sin empates en el corte) |
+| ECE sin calibrar -> calibrado | 0.0104 -> **0.0077** |
+| Brier sin calibrar -> calibrado | 0.0969 -> 0.0967 |
+
+Segmentos en test (umbrales absolutos alto >= 0.35, medio >= 0.15): alto 13.0% de los
+clientes con fuga real **56.3%**; medio 20.2% (fuga real 22.1%); bajo 66.8% (fuga real 5.5%).
+
+- Criterio: max `valid_auc` con `train_auc - valid_auc <= 0.05` -> `lightgbm_optuna` (0.8376).
+  HGB queda fuera por gap (0.060). El test solo se reporta y alimenta la compuerta del registry.
+- **Correccion del sesgo de seleccion (revision de pares).** Antes se elegia por `test_auc` y se
+  reportaba ese mismo test. #25 lo corrigio eligiendo por CV sobre train; #28 (alexrc1025) lo
+  llevo a un split de validacion dedicado, que ademas sirve para calibrar, y a metricas top 20 %.
+- **Por que el modelo final se entrena con el 60 % (sin refit en train+valid).** El calibrador
+  debe ajustarse con datos que el modelo no vio; reentrenar con train+valid dejaria al
+  calibrador sin datos limpios. Costo medido: test AUC 0.8394 frente a 0.8417 de la corrida
+  80/20 anterior (~0.002 AUC). No se implementa refit.
+- **Calibracion sigmoid vs isotonica.** La primera corrida del protocolo uso isotonica: la
+  funcion escalonada dejaba solo 65 scores distintos en test, 483 clientes empatados en el corte
+  y un "top 20 %" que en realidad era 22.0 % del test. Con Platt (monotona estricta) hay 11,067
+  scores distintos, el corte es exacto (20.0 %) y la calibracion es igual o mejor (ECE 0.0077
+  vs 0.0087; AUC 0.8394 vs 0.8388).
+- Optuna (15 trials, CV 3-fold solo en train): CV AUC 0.8321 -> 0.8333 (+0.0012); en valid
+  0.8361 -> 0.8376 (+0.0015). Mejora modesta: el *feature engineering* aporta mas que el tuning.
+- Historia del registry local de corridas anteriores (protocolo 80/20): v1 (HGB) champion -> v2
+  (HGB, mismo AUC; un empate ya no promueve) -> v3 (lightgbm_optuna, 0.8417 > 0.8398).
+- Batch OOT 202408 (modelo calibrado, MLflow local): 14,000 scoreados; segmentos alto=1,828
+  (13.1%) / medio=2,838 (20.3%) / bajo=9,334 (66.7%); score OOT medio 0.156 (p50 0.079, p90 0.414).
+  Con produccion (v1) el alto es 12.5%: si se promueve un modelo calibrado hay que recalcular
+  `max_high_risk_rate` del canary (ver `docs/mlops/canary_modelo.md`).
+- Consistencia online/batch: el cliente 31419 de `examples/request.json` obtuvo 0.491248 en la
+  API y en `scores_202408.csv` (verificado con v3); la calibracion envuelve al mismo pipeline y
+  expone el mismo `predict_proba`, asi que batch y API siguen usando el mismo camino.
+
+Drift (OOT 202408 vs train, referencia de esta corrida): estado global **estable**; 150/150
+variables estables; PSI del score = 0.0011. Top PSI:
 
 | Variable | PSI | Estado |
 |---|---|---|
-| NRO_ACCES_TOTAL_mean | 0.00137 | estable |
-| RANG_SDO_PASIVO_MENOS0 | 0.00126 | estable |
-| NRO_ACCES_TOTAL_last_vs_mean | 0.00097 | estable |
-| NRO_ACCES_CANAL3_std | 0.00087 | estable |
-| NRO_ACCES_TOTAL_std | 0.00087 | estable |
-| NRO_ACCES_CANAL3_mean | 0.00084 | estable |
-| NRO_ACCES_CANAL3_max | 0.00079 | estable |
-| EDAD | 0.00078 | estable |
-| NRO_ENTID_SSFF_mean | 0.00073 | estable |
-| NRO_ACCES_TOTAL_max | 0.00072 | estable |
+| NRO_ACCES_TOTAL_last_vs_mean | 0.00148 | estable |
+| NRO_ACCES_TOTAL_mean | 0.00144 | estable |
+| NRO_ACCES_CANAL3_mean | 0.00118 | estable |
+| RANG_SDO_PASIVO_MENOS0 | 0.00115 | estable |
+| NRO_ACCES_TOTAL_std | 0.00110 | estable |
+| NRO_ACCES_CANAL3_std | 0.00096 | estable |
+| NRO_ACCES_CANAL3_slope | 0.00095 | estable |
+| NRO_ACCES_CANAL3_MENOS2 | 0.00089 | estable |
+| NRO_ACCES_TOTAL_delta | 0.00084 | estable |
+| NRO_ACCES_CANAL3_last_vs_mean | 0.00082 | estable |
 
 (La muestra OOT proviene de la misma distribucion que train, de ahi PSI ~0.)
 
 ## 7. Tests
 
-`pytest`: 79 tests, cobertura total 97% (sin `feature_store.py`, excluido por requerir AWS).
+`pytest`: 145 tests, cobertura total 97% (sin `feature_store.py`, excluido por requerir AWS).
 Incluye un test de integracion local (datos sinteticos + MLflow sqlite en tmp) que ejecuta
 train (con Optuna 2 trials) -> registry -> score-batch -> drift -> promote -> CLI. Sin red ni AWS.
