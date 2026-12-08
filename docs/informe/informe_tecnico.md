@@ -172,9 +172,9 @@ corrida 80/20 anterior).
 **Modelo en producción:** desde el 08/12/2026 la **API online sirve `bank-attrition` v2**
 (`lightgbm_optuna` sin DICTAMEN, AUC test 0.8391), entrenada en AWS con `train.yml` y promovida
 por canary (§6, caso real); reemplazó a la **v1 = HistGradientBoosting** con DICTAMEN (AUC test
-0.8398, KS 0.516, lift top 10 % 4.0). El **batch** carga `@champion`, que **sigue en v1**: el
-entrenamiento se lanzó con `promote=false` y el alias se moverá en un paso aparte (para la v1 el
-código sigue entregando las columnas DICTAMEN, solo a modelos que las esperan). Las cifras de
+0.8398, KS 0.516, lift top 10 % 4.0). Desde el PR #39 el **batch** también usa la versión de
+`config/model.json` (tarea ECS rev. 19, `MODEL_VERSION=2`): batch y API sirven la misma v2 (las
+columnas DICTAMEN solo se entregan a modelos previos que las esperan). Las cifras de
 arriba son del entrenamiento local, idénticas a las de AWS. La
 corrección del sesgo de selección surgió en revisión de pares: la v1 se eligió por AUC en test;
 #25 pasó a elegir por CV sobre train y #28 (alexrc1025) a un split de validación dedicado que
@@ -244,7 +244,7 @@ de los commits (`v1.0.0` -> `v1.0.1`, PR #9). La migración se hizo en el PR #8.
 sklearn: `Pipeline` de preprocesamiento + modelo) con `signature`, `input_example` y
 `requirements.txt`; Registry con versiones y aliases `@champion`/`@challenger`; compuerta AUC
 >= 0.70, KS >= 0.30, gap <= 0.05 y mejora estricta sobre el champion. Batch y API cargan
-**siempre** `models:/bank-attrition@champion`, nunca un archivo local. Cada run lleva tags de
+**siempre** del Registry la versión fijada en `config/model.json` (hoy v2), nunca un archivo local. Cada run lleva tags de
 `git_commit`, `data_version` y autor.
 
 | Workflow | Disparador | Pasos |
@@ -368,6 +368,32 @@ SNS llegó, lo que valida la cadena métrica -> alarma -> SNS -> email (bonus B3
 
 En el *concept shift* el PSI es 0 pero el AUC cae de 0.877 a 0.592: **el PSI no basta**.
 
+## Monitoreo de los lotes nuevos con la v2 fija
+
+Los 6 cortes de los lotes 1-2 de la guía se puntuaron y evaluaron con sus etiquetas en AWS
+(`monitor-lotes` en ECS, `MODEL_VERSION=2`, 08/12/2026, exit 0): **referencia** sep-nov 2024,
+**control** dic, **cambio** en las entradas ene-feb 2025; el lote 3 (mar-abr) no se entregó.
+
+| Corte | Rol | % provincia (Δ pp) | PSI vs sep-nov (máx) | Tasa obs. vs prob. media | AUC | % alto |
+|--------|----------|----------------|-----------------|------------------------|----------|----------|
+| sep-nov | referencia | 38.7-40.2 % | estable (<= 0.008) | 12.5-15.8 % vs 13.4-15.2 % | 0.706-0.743 | 10.5-12.0 % |
+| dic | control | 39.7 % (+0.1) | estable (0.021) | 15.1 % vs 14.7 % | 0.737 | 11.7 % |
+| ene | cambio | 69.0 % (+29.4) | **crítico (0.355)** | 16.4 % vs 15.6 % | 0.750 | 12.4 % |
+| feb | cambio | 64.9 % (+25.4) | **crítico (0.264)** | 15.1 % vs 14.7 % | 0.737 | 11.5 % |
+
+**Conclusiones.** (1) **Se detecta al puntuar, sin etiquetas:** en ene-feb saltan PSI crítico
+(`FLAG_LIMA_PROVINCIA` 0.36 / 0.26, canal 2 0.21 / 0.26), KS del canal 2 (p = 1.3e-42 / 4.9e-53)
+y Δ % provincia; diciembre no dispara nada. (2) **Las etiquetas confirman que el modelo no se
+degradó:** calibración dentro de 1 pp, AUC >= control, tasa por rango de antigüedad a <= 4 pp de
+diciembre y PSI del score ~0.01. (3) **No se reentrena:** drift de entradas sin degradación. El % "alto" quedó en
+10.5-12.4 % todos los meses: la alarma de calidad (umbral 23 %) **no** habría visto el cambio de
+población; por eso se vigilan también las entradas. **Salvedad:** la captura top 20 % es < 0.5
+en todos los meses, incluido el control (la regla automática marca "reentrenar" por ello): el
+modelo predice fuga a 6 meses y la guía etiqueta el mes siguiente, así que se compara contra
+diciembre y no contra el test. **Desviaciones:** el drift productivo usa como referencia el
+entrenamiento 202408 y no sep-nov (se reportan ambas); la de `DICTAMEN` quedó **resuelta** en la
+v2. Detalle en el anexo A7 y `docs/results/monitoreo_lotes.md`.
+
 **Plan de model/concept drift** (`docs/monitoring/PLAN_MONITOREO.md`): a los 6 meses de cada
 batch se cruzan los scores guardados (versionados en S3) con las fugas reales y se calculan AUC,
 KS, captura top 10/20 % y calibración, mensualmente. **Reentrenar** si el AUC cae > 0.05 o
@@ -378,7 +404,8 @@ cron de `train.yml` + job `promote`).
 
 # 8. Limitaciones, lecciones aprendidas y trabajo futuro
 
-**Limitaciones.** (1) Un solo periodo: no hay validación temporal real ni drift observado. (2)
+**Limitaciones.** (1) Validación temporal limitada a los 6 cortes simulados de la guía (§7); el
+lote 3 no se entregó. (2)
 El target a 6 meses retrasa la medición en producción. (3) El impacto económico usa supuestos
 no validados. (4) Cold start de ~19 s: desde el PR #40 el hook de CodeDeploy pre-calienta cada
 versión nueva antes del canary, pero un entorno nuevo por escalado aún lo paga (*provisioned
@@ -390,8 +417,8 @@ existe; hay que subir los datos del mes o fijar `PERIOD` en el *input* del sched
 **Proceso:** el plan GitHub Free no permite *branch protection* ni revisores requeridos en
 repos privados, así que la regla "solo por PR con CI verde" se cumple por disciplina y no está
 forzada por la plataforma; y al ser un único integrante activo no hay *approve* formal de un
-segundo revisor. (9) El champion v1 se registró ejecutando el CLI contra el tracking server remoto; `train.yml`
-ya corrió en Actions (v2, 08/12/2026), pero el alias `@champion` del batch aún apunta a v1. (10) MLflow 3.x
+segundo revisor. (9) La v1 se registró ejecutando el CLI contra el tracking server remoto; la v2 ya se entrenó
+con `train.yml` en Actions (08/12/2026). (10) MLflow 3.x
 bloquea la UI desde un origen no reconocido (403 *Blocked cross-origin request*; runs en blanco
 vía IP pública): se corrigió con `MLFLOW_SERVER_CORS_ALLOWED_ORIGINS`/`MLFLOW_SERVER_ALLOWED_HOSTS`
 en un *drop-in* de systemd; falta llevarlo al UserData de CloudFormation. (11) Sin `git` en el
@@ -403,7 +430,7 @@ skew* (verificado: misma probabilidad para el cliente 31419); los aliases del Re
 el ciclo del modelo del del código; el primer despliegue real saca errores que la validación
 local no ve (OIDC, palabra reservada, `set -e`): mejor desplegar temprano; dimensionar el tracking
 server (OOM en t3.small); el PSI debe complementarse con métricas de performance; las alertas se
-prueban disparándolas (el Budget en estado *Exceeded* lo confirmó); un canary sin
+prueban disparándolas; un canary sin
 pre-calentamiento mide el *cold start*, no la versión: el *rollback* del 08/12 lo demostró. En cuenta compartida, el Budget
 debe filtrarse por el tag de costos `Project` (hoy mide toda la cuenta del curso). AWS Budgets exige
 verificar el correo de destinatarios nuevos (desde 30/09/2026; verificado el 03/12/2026).
@@ -514,5 +541,22 @@ POST https://zc3dk9q0s6.execute-api.us-east-1.amazonaws.com/predict  (examples/r
 ![GitHub Actions `cd.yml` del PR #37: build en verde y "Deploy CloudFormation" esperando a CodeDeploy (10m41s) mientras el canary avanza](../evidencias/img/c10_canary_v2_cd.png){width=85%}
 
 ![Fin del canary: "Succeeded · live: v2 100 %", "Canary terminado: promoted", Lambda versión 18 y todo el tráfico servido por v2](../evidencias/img/c10_canary_v2_promoted.png){width=78%}
+
+**A7. Monitoreo de lotes con la v2 (AWS).** JSON completo en
+`docs/evidencias/artifacts/monitoreo_lotes_aws_v2.json` (tarea ECS `6535506c...`, 01:49-01:50
+Lima, `models:/bank-attrition/2`, run `4d333c07...`).
+
+| Corte | KS canal 2 (p) | PSI score | PSI vs train 202408 (máx) | KS modelo | Captura top 20 % | Alertas al puntuar |
+|------|------------|------|-------------|------|------|------------------------|
+| 202409 | 0.009 (1.0) | 0.004 | estable (0.022) | 0.335 | 0.402 | ninguna |
+| 202410 | 0.015 (0.99) | 0.005 | estable (0.030) | 0.330 | 0.440 | ninguna |
+| 202411 | 0.014 (1.0) | 0.003 | estable (0.023) | 0.384 | 0.447 | ninguna |
+| 202412 | 0.013 (1.0) | 0.010 | estable (0.017) | 0.380 | 0.464 | ninguna |
+| 202501 | 0.231 (1.3e-42) | 0.010 | crítico (0.408) | 0.362 | 0.447 | PSI (1 crítica, 9 alerta), KS, +29.4 pp |
+| 202502 | 0.258 (4.9e-53) | 0.014 | crítico (0.319) | 0.384 | 0.425 | PSI (2 críticas, 10 alerta), KS, +25.4 pp |
+
+Tasa de fuga por rango de antigüedad vs diciembre: ene 0: 23.1 % (-0.3 pp), 1-2: 7.3 % (+0.9),
+3-5: 12.0 % (+3.1), 6-10: 5.3 % (+0.6); feb 0: 23.1 % (-0.3), 1-2: 9.8 % (+3.5), 3-5: 6.5 %
+(-2.4), 6-10: 8.7 % (+3.9). Ningún rango con >= 30 clientes supera el umbral de 10 pp.
 
 ![AWS Budgets: `utec-bank-attrition-prod-monthly` (USD 20) en "Exceeded (2)" con USD 66 usados. Mide toda la cuenta compartida del curso (recursos de otros equipos), no solo este proyecto, cuyo gasto es de pocos dólares; que la alerta salte prueba que el aviso funciona](../evidencias/img/c00_budget.png){width=80%}

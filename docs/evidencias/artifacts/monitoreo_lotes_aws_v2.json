@@ -1,0 +1,1547 @@
+{
+  "generated_at": "2026-12-08T06:50:12.651212+00:00",
+  "model": {
+    "model_name": "bank-attrition",
+    "model_alias": null,
+    "model_version": "2",
+    "run_id": "4d333c0787764cb39ff32177ce3f4a5c",
+    "model_uri": "models:/bank-attrition/2"
+  },
+  "periods": [
+    "202409",
+    "202410",
+    "202411",
+    "202412",
+    "202501",
+    "202502"
+  ],
+  "reference_periods": [
+    "202409",
+    "202410",
+    "202411"
+  ],
+  "control_period": "202412",
+  "eval_date": "2025-04-01",
+  "pct_provincia_ref": 0.39526148511990755,
+  "canal2_mean_ref": 1.9125,
+  "rows": [
+    {
+      "period": "202409",
+      "rol": "referencia",
+      "pct_provincia": 0.3868169991326973,
+      "provincia_pp_vs_ref": -0.844448598721026,
+      "canal2_mean": 1.9266666666666667,
+      "canal2_psi_ref": 0.000802326510768866,
+      "canal2_ks": 0.008888888888888946,
+      "canal2_ks_pvalue": 0.999999623003647,
+      "estado_ref_sep_nov": "estable",
+      "max_psi_ref_sep_nov": 0.006158205012557172,
+      "score_psi_ref_sep_nov": 0.004099998367551963,
+      "top_psi_ref_sep_nov": "-",
+      "estado_ref_train": "estable",
+      "max_psi_ref_train": 0.02198281231894044,
+      "top_psi_ref_train": "-",
+      "alertas_scoring": [],
+      "prob_media": 0.14675037500000002,
+      "pct_alto": 0.12,
+      "estado_etiquetas": "evaluado",
+      "tasa_observada": 0.14916666666666667,
+      "auc": 0.7064275904333028,
+      "ks": 0.3352447759070689,
+      "capture_top20": 0.4022346368715084,
+      "alertas_etiquetas": [
+        "captura top20 0.402 < 0.5"
+      ],
+      "fecha_disponible": "2024-11-01"
+    },
+    {
+      "period": "202410",
+      "rol": "referencia",
+      "pct_provincia": 0.39652173913043476,
+      "provincia_pp_vs_ref": 0.12602540105272064,
+      "canal2_mean": 2.0391666666666666,
+      "canal2_psi_ref": 0.001125521610194264,
+      "canal2_ks": 0.014722222222222192,
+      "canal2_ks_pvalue": 0.9891050790560869,
+      "estado_ref_sep_nov": "estable",
+      "max_psi_ref_sep_nov": 0.0069043665239058175,
+      "score_psi_ref_sep_nov": 0.005112446022159559,
+      "top_psi_ref_sep_nov": "-",
+      "estado_ref_train": "estable",
+      "max_psi_ref_train": 0.029629547864845618,
+      "top_psi_ref_train": "-",
+      "alertas_scoring": [],
+      "prob_media": 0.13448931916666668,
+      "pct_alto": 0.105,
+      "estado_etiquetas": "evaluado",
+      "tasa_observada": 0.125,
+      "auc": 0.7239428571428571,
+      "ks": 0.3295238095238095,
+      "capture_top20": 0.44,
+      "alertas_etiquetas": [
+        "captura top20 0.440 < 0.5"
+      ],
+      "fecha_disponible": "2024-12-01"
+    },
+    {
+      "period": "202411",
+      "rol": "referencia",
+      "pct_provincia": 0.40241796200345425,
+      "provincia_pp_vs_ref": 0.7156476883546703,
+      "canal2_mean": 1.7716666666666667,
+      "canal2_psi_ref": 0.0014082943054657007,
+      "canal2_ks": 0.01361111111111113,
+      "canal2_ks_pvalue": 0.9958999715389014,
+      "estado_ref_sep_nov": "estable",
+      "max_psi_ref_sep_nov": 0.007913211268068328,
+      "score_psi_ref_sep_nov": 0.002930110921414777,
+      "top_psi_ref_sep_nov": "-",
+      "estado_ref_train": "estable",
+      "max_psi_ref_train": 0.02253334813196565,
+      "top_psi_ref_train": "-",
+      "alertas_scoring": [],
+      "prob_media": 0.15166990166666666,
+      "pct_alto": 0.1175,
+      "estado_etiquetas": "evaluado",
+      "tasa_observada": 0.15833333333333333,
+      "auc": 0.742931214174049,
+      "ks": 0.3837936425221469,
+      "capture_top20": 0.4473684210526316,
+      "alertas_etiquetas": [
+        "captura top20 0.447 < 0.5"
+      ],
+      "fecha_disponible": "2025-01-01"
+    },
+    {
+      "period": "202412",
+      "rol": "control",
+      "pct_provincia": 0.3966725043782837,
+      "provincia_pp_vs_ref": 0.14110192583761672,
+      "canal2_mean": 1.7766666666666666,
+      "canal2_psi_ref": 0.0009963982857496257,
+      "canal2_ks": 0.013055555555555598,
+      "canal2_ks_pvalue": 0.9977259857930038,
+      "estado_ref_sep_nov": "estable",
+      "max_psi_ref_sep_nov": 0.020795241136026186,
+      "score_psi_ref_sep_nov": 0.009752003305599072,
+      "top_psi_ref_sep_nov": "-",
+      "estado_ref_train": "estable",
+      "max_psi_ref_train": 0.01717374587337774,
+      "top_psi_ref_train": "-",
+      "alertas_scoring": [],
+      "prob_media": 0.14657718916666668,
+      "pct_alto": 0.11666666666666667,
+      "estado_etiquetas": "evaluado",
+      "tasa_observada": 0.15083333333333335,
+      "auc": 0.7366283703555105,
+      "ks": 0.3796973525122127,
+      "capture_top20": 0.46408839779005523,
+      "alertas_etiquetas": [
+        "captura top20 0.464 < 0.5"
+      ],
+      "fecha_disponible": "2025-02-01"
+    },
+    {
+      "period": "202501",
+      "rol": "cambio en entradas",
+      "pct_provincia": 0.6897435897435897,
+      "provincia_pp_vs_ref": 29.44821046236822,
+      "canal2_mean": 3.6425,
+      "canal2_psi_ref": 0.20965882567351415,
+      "canal2_ks": 0.23111111111111116,
+      "canal2_ks_pvalue": 1.2955352902804801e-42,
+      "estado_ref_sep_nov": "critico",
+      "max_psi_ref_sep_nov": 0.3550931658494221,
+      "score_psi_ref_sep_nov": 0.01045973353702238,
+      "top_psi_ref_sep_nov": "FLAG_LIMA_PROVINCIA (0.36), NRO_ACCES_CANAL2_MENOS0 (0.21), NRO_ACCES_CANAL2_MENOS1 (0.16)",
+      "estado_ref_train": "critico",
+      "max_psi_ref_train": 0.40837392339387685,
+      "top_psi_ref_train": "FLAG_LIMA_PROVINCIA (0.41), NRO_ACCES_CANAL2_MENOS0 (0.26), NRO_ACCES_CANAL2_max (0.22)",
+      "alertas_scoring": [
+        "PSI vs sep-nov: critico (1 criticas, 9 en alerta)",
+        "KS canal 2 p=1.3e-42 < 0.01",
+        "% provincia +29.4 pp"
+      ],
+      "prob_media": 0.15626981416666666,
+      "pct_alto": 0.12416666666666666,
+      "estado_etiquetas": "evaluado",
+      "tasa_observada": 0.16416666666666666,
+      "auc": 0.7497380953585943,
+      "ks": 0.36151950240648617,
+      "capture_top20": 0.4467005076142132,
+      "alertas_etiquetas": [
+        "captura top20 0.447 < 0.5"
+      ],
+      "fecha_disponible": "2025-03-01"
+    },
+    {
+      "period": "202502",
+      "rol": "cambio en entradas",
+      "pct_provincia": 0.6493174061433447,
+      "provincia_pp_vs_ref": 25.40559210234371,
+      "canal2_mean": 4.145833333333333,
+      "canal2_psi_ref": 0.2596060441583874,
+      "canal2_ks": 0.2577777777777778,
+      "canal2_ks_pvalue": 4.901367547029485e-53,
+      "estado_ref_sep_nov": "critico",
+      "max_psi_ref_sep_nov": 0.26427144797383567,
+      "score_psi_ref_sep_nov": 0.013545919197108926,
+      "top_psi_ref_sep_nov": "FLAG_LIMA_PROVINCIA (0.26), NRO_ACCES_CANAL2_MENOS0 (0.26), NRO_ACCES_CANAL2_n_active (0.24)",
+      "estado_ref_train": "critico",
+      "max_psi_ref_train": 0.31890860316201464,
+      "top_psi_ref_train": "NRO_ACCES_CANAL2_MENOS0 (0.32), FLAG_LIMA_PROVINCIA (0.31), NRO_ACCES_CANAL2_max (0.27)",
+      "alertas_scoring": [
+        "PSI vs sep-nov: critico (2 criticas, 10 en alerta)",
+        "KS canal 2 p=4.9e-53 < 0.01",
+        "% provincia +25.4 pp"
+      ],
+      "prob_media": 0.1466483325,
+      "pct_alto": 0.115,
+      "estado_etiquetas": "evaluado",
+      "tasa_observada": 0.15083333333333335,
+      "auc": 0.7366066829683527,
+      "ks": 0.3840673610245121,
+      "capture_top20": 0.425414364640884,
+      "alertas_etiquetas": [
+        "captura top20 0.425 < 0.5"
+      ],
+      "fecha_disponible": "2025-04-01"
+    }
+  ],
+  "details": {
+    "202409": {
+      "evaluacion": {
+        "period": "202409",
+        "eval_date": "2025-04-01",
+        "fecha_disponible": [
+          "2024-11-01"
+        ],
+        "n_scored": 1200,
+        "n_labels_total": 1200,
+        "n_labels_disponibles": 1200,
+        "prob_media": 0.14675037500000002,
+        "pct_alto": 0.12,
+        "model_version": "2",
+        "estado": "evaluado",
+        "n": 1200,
+        "cobertura": 1.0,
+        "tasa_observada": 0.14916666666666667,
+        "prob_media_etiquetados": 0.14675037500000002,
+        "gap_calibracion": 0.0024162916666666534,
+        "auc": 0.7064275904333028,
+        "gini": 0.41285518086660566,
+        "ks": 0.3352447759070689,
+        "brier": 0.12622972000465002,
+        "ece": 0.053257936666666644,
+        "capture_top20": 0.4022346368715084,
+        "lift_top20": 2.011173184357542,
+        "tasa_por_segmento": {
+          "alto": {
+            "n": 144,
+            "tasa_real": 0.3194444444444444
+          },
+          "bajo": {
+            "n": 811,
+            "tasa_real": 0.09124537607891492
+          },
+          "medio": {
+            "n": 245,
+            "tasa_real": 0.24081632653061225
+          }
+        },
+        "tasa_por_antiguedad": [
+          {
+            "rango": "0",
+            "n": 562,
+            "tasa_real": 0.22953736654804271,
+            "prob_media": 0.2213376565836299
+          },
+          {
+            "rango": "1-2",
+            "n": 119,
+            "tasa_real": 0.14285714285714285,
+            "prob_media": 0.09990780672268908
+          },
+          {
+            "rango": "3-5",
+            "n": 230,
+            "tasa_real": 0.05652173913043478,
+            "prob_media": 0.08236064782608694
+          },
+          {
+            "rango": "6-10",
+            "n": 256,
+            "tasa_real": 0.05078125,
+            "prob_media": 0.05729530078125
+          },
+          {
+            "rango": "sin dato",
+            "n": 33,
+            "tasa_real": 0.21212121212121213,
+            "prob_media": 0.1881549090909091
+          }
+        ],
+        "alertas": [
+          "captura top20 0.402 < 0.5"
+        ],
+        "vs_control": {
+          "control_period": "202412",
+          "auc_control": 0.7366283703555105,
+          "auc_diff": -0.03020077992220771,
+          "decision": {
+            "auc_drop": 0.030201,
+            "ks_drop": 0.044453,
+            "reentrenar": true,
+            "motivos": [
+              "captura top20 0.4022 < 0.5"
+            ]
+          },
+          "tasa_por_antiguedad_diff": [
+            {
+              "rango": "0",
+              "diff": -0.004015265030904658,
+              "n": 562,
+              "n_control": 608
+            },
+            {
+              "rango": "1-2",
+              "diff": 0.07922077922077922,
+              "n": 119,
+              "n_control": 110
+            },
+            {
+              "rango": "3-5",
+              "diff": -0.032763975155279505,
+              "n": 230,
+              "n_control": 224
+            },
+            {
+              "rango": "6-10",
+              "diff": 0.0033674568965517265,
+              "n": 256,
+              "n_control": 232
+            },
+            {
+              "rango": "sin dato",
+              "diff": 0.17365967365967366,
+              "n": 33,
+              "n_control": 26
+            }
+          ],
+          "alertas": []
+        }
+      },
+      "drift_ref_sep_nov": {
+        "n_variables": 144,
+        "max_psi": 0.006158205012557172,
+        "n_estable": 144,
+        "n_alerta": 0,
+        "n_critico": 0,
+        "score_psi": 0.004099998367551963,
+        "score_estado": "estable",
+        "thresholds": {
+          "alerta": 0.1,
+          "critico": 0.25
+        },
+        "top_variables": [
+          {
+            "variable": "EDAD",
+            "tipo": "numeric",
+            "psi": 0.006158205012557172,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_slope",
+            "tipo": "numeric",
+            "psi": 0.006026854550755672,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.005956661071458123,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_MENOS3",
+            "tipo": "numeric",
+            "psi": 0.005799262627949523,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ENTID_SSFF_MENOS5",
+            "tipo": "numeric",
+            "psi": 0.005705574865472225,
+            "estado": "estable"
+          },
+          {
+            "variable": "SDO_ACTIVO_MENOS0",
+            "tipo": "numeric",
+            "psi": 0.005640302011778099,
+            "estado": "estable"
+          },
+          {
+            "variable": "RANG_SDO_PASIVO_MENOS0",
+            "tipo": "categorical",
+            "psi": 0.004923348658286695,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_std",
+            "tipo": "numeric",
+            "psi": 0.004858028905565411,
+            "estado": "estable"
+          },
+          {
+            "variable": "SDO_ACTIVO_max",
+            "tipo": "numeric",
+            "psi": 0.004829769691445998,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_mean",
+            "tipo": "numeric",
+            "psi": 0.004529022574240581,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_max",
+            "tipo": "numeric",
+            "psi": 0.004505029542954261,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_max",
+            "tipo": "numeric",
+            "psi": 0.004362494013091783,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_n_active",
+            "tipo": "numeric",
+            "psi": 0.004204699345713356,
+            "estado": "estable"
+          },
+          {
+            "variable": "SDO_ACTIVO_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.004052410954477736,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_std",
+            "tipo": "numeric",
+            "psi": 0.0040026830707967686,
+            "estado": "estable"
+          }
+        ],
+        "estado_global": "estable"
+      }
+    },
+    "202410": {
+      "evaluacion": {
+        "period": "202410",
+        "eval_date": "2025-04-01",
+        "fecha_disponible": [
+          "2024-12-01"
+        ],
+        "n_scored": 1200,
+        "n_labels_total": 1200,
+        "n_labels_disponibles": 1200,
+        "prob_media": 0.13448931916666668,
+        "pct_alto": 0.105,
+        "model_version": "2",
+        "estado": "evaluado",
+        "n": 1200,
+        "cobertura": 1.0,
+        "tasa_observada": 0.125,
+        "prob_media_etiquetados": 0.13448931916666668,
+        "gap_calibracion": -0.009489319166666677,
+        "auc": 0.7239428571428571,
+        "gini": 0.4478857142857142,
+        "ks": 0.3295238095238095,
+        "brier": 0.10687654922716083,
+        "ece": 0.0395061275,
+        "capture_top20": 0.44,
+        "lift_top20": 2.2,
+        "tasa_por_segmento": {
+          "alto": {
+            "n": 126,
+            "tasa_real": 0.30952380952380953
+          },
+          "bajo": {
+            "n": 843,
+            "tasa_real": 0.07473309608540925
+          },
+          "medio": {
+            "n": 231,
+            "tasa_real": 0.2077922077922078
+          }
+        },
+        "tasa_por_antiguedad": [
+          {
+            "rango": "0",
+            "n": 550,
+            "tasa_real": 0.18181818181818182,
+            "prob_media": 0.20660089636363638
+          },
+          {
+            "rango": "1-2",
+            "n": 104,
+            "tasa_real": 0.09615384615384616,
+            "prob_media": 0.08911105769230769
+          },
+          {
+            "rango": "3-5",
+            "n": 244,
+            "tasa_real": 0.07377049180327869,
+            "prob_media": 0.06575559426229508
+          },
+          {
+            "rango": "6-10",
+            "n": 271,
+            "tasa_real": 0.06273062730627306,
+            "prob_media": 0.058045929889298895
+          },
+          {
+            "rango": "sin dato",
+            "n": 31,
+            "tasa_real": 0.16129032258064516,
+            "prob_media": 0.21659122580645163
+          }
+        ],
+        "alertas": [
+          "captura top20 0.440 < 0.5"
+        ],
+        "vs_control": {
+          "control_period": "202412",
+          "auc_control": 0.7366283703555105,
+          "auc_diff": -0.012685513212653432,
+          "decision": {
+            "auc_drop": 0.012686,
+            "ks_drop": 0.050174,
+            "reentrenar": true,
+            "motivos": [
+              "captura top20 0.4400 < 0.5"
+            ]
+          },
+          "tasa_por_antiguedad_diff": [
+            {
+              "rango": "0",
+              "diff": -0.05173444976076555,
+              "n": 550,
+              "n_control": 608
+            },
+            {
+              "rango": "1-2",
+              "diff": 0.03251748251748253,
+              "n": 104,
+              "n_control": 110
+            },
+            {
+              "rango": "3-5",
+              "diff": -0.0155152224824356,
+              "n": 244,
+              "n_control": 224
+            },
+            {
+              "rango": "6-10",
+              "diff": 0.015316834202824786,
+              "n": 271,
+              "n_control": 232
+            },
+            {
+              "rango": "sin dato",
+              "diff": 0.1228287841191067,
+              "n": 31,
+              "n_control": 26
+            }
+          ],
+          "alertas": []
+        }
+      },
+      "drift_ref_sep_nov": {
+        "n_variables": 144,
+        "max_psi": 0.0069043665239058175,
+        "n_estable": 144,
+        "n_alerta": 0,
+        "n_critico": 0,
+        "score_psi": 0.005112446022159559,
+        "score_estado": "estable",
+        "thresholds": {
+          "alerta": 0.1,
+          "critico": 0.25
+        },
+        "top_variables": [
+          {
+            "variable": "RANG_INGRESO",
+            "tipo": "categorical",
+            "psi": 0.0069043665239058175,
+            "estado": "estable"
+          },
+          {
+            "variable": "RANG_SDO_PASIVO_MENOS0",
+            "tipo": "categorical",
+            "psi": 0.006347541193690924,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.005250386648105658,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.00522240149494586,
+            "estado": "estable"
+          },
+          {
+            "variable": "RANG_SDO_PASIVO_MENOS0_ord",
+            "tipo": "numeric",
+            "psi": 0.004942280585251703,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_slope",
+            "tipo": "numeric",
+            "psi": 0.004908446396413617,
+            "estado": "estable"
+          },
+          {
+            "variable": "FLG_SDO_OTSSFF_slope",
+            "tipo": "numeric",
+            "psi": 0.004837510202227066,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_mean",
+            "tipo": "numeric",
+            "psi": 0.004659049562359855,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL1_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.004592607385350393,
+            "estado": "estable"
+          },
+          {
+            "variable": "FLG_SDO_OTSSFF_delta",
+            "tipo": "numeric",
+            "psi": 0.004456059687127311,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.004418447444047452,
+            "estado": "estable"
+          },
+          {
+            "variable": "FLG_SDO_OTSSFF_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.004078411377661434,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_slope",
+            "tipo": "numeric",
+            "psi": 0.003995727333872527,
+            "estado": "estable"
+          },
+          {
+            "variable": "FLG_SEGURO_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.003975376341116675,
+            "estado": "estable"
+          },
+          {
+            "variable": "EDAD",
+            "tipo": "numeric",
+            "psi": 0.00395552535734816,
+            "estado": "estable"
+          }
+        ],
+        "estado_global": "estable"
+      }
+    },
+    "202411": {
+      "evaluacion": {
+        "period": "202411",
+        "eval_date": "2025-04-01",
+        "fecha_disponible": [
+          "2025-01-01"
+        ],
+        "n_scored": 1200,
+        "n_labels_total": 1200,
+        "n_labels_disponibles": 1200,
+        "prob_media": 0.15166990166666666,
+        "pct_alto": 0.1175,
+        "model_version": "2",
+        "estado": "evaluado",
+        "n": 1200,
+        "cobertura": 1.0,
+        "tasa_observada": 0.15833333333333333,
+        "prob_media_etiquetados": 0.15166990166666666,
+        "gap_calibracion": 0.006663431666666664,
+        "auc": 0.742931214174049,
+        "gini": 0.4858624283480979,
+        "ks": 0.3837936425221469,
+        "brier": 0.11901898659339333,
+        "ece": 0.048951296666666685,
+        "capture_top20": 0.4473684210526316,
+        "lift_top20": 2.236842105263158,
+        "tasa_por_segmento": {
+          "alto": {
+            "n": 141,
+            "tasa_real": 0.425531914893617
+          },
+          "bajo": {
+            "n": 803,
+            "tasa_real": 0.08468244084682441
+          },
+          "medio": {
+            "n": 256,
+            "tasa_real": 0.2421875
+          }
+        },
+        "tasa_por_antiguedad": [
+          {
+            "rango": "0",
+            "n": 574,
+            "tasa_real": 0.23170731707317074,
+            "prob_media": 0.22379077526132404
+          },
+          {
+            "rango": "1-2",
+            "n": 122,
+            "tasa_real": 0.13114754098360656,
+            "prob_media": 0.10002602459016394
+          },
+          {
+            "rango": "3-5",
+            "n": 228,
+            "tasa_real": 0.07456140350877193,
+            "prob_media": 0.07576049122807019
+          },
+          {
+            "rango": "6-10",
+            "n": 243,
+            "tasa_real": 0.06995884773662552,
+            "prob_media": 0.0663415720164609
+          },
+          {
+            "rango": "sin dato",
+            "n": 33,
+            "tasa_real": 0.21212121212121213,
+            "prob_media": 0.24092145454545455
+          }
+        ],
+        "alertas": [
+          "captura top20 0.447 < 0.5"
+        ],
+        "vs_control": {
+          "control_period": "202412",
+          "auc_control": 0.7366283703555105,
+          "auc_diff": 0.006302843818538406,
+          "decision": {
+            "auc_drop": -0.006303,
+            "ks_drop": -0.004096,
+            "reentrenar": true,
+            "motivos": [
+              "captura top20 0.4474 < 0.5"
+            ]
+          },
+          "tasa_por_antiguedad_diff": [
+            {
+              "rango": "0",
+              "diff": -0.0018453145057766296,
+              "n": 574,
+              "n_control": 608
+            },
+            {
+              "rango": "1-2",
+              "diff": 0.06751117734724293,
+              "n": 122,
+              "n_control": 110
+            },
+            {
+              "rango": "3-5",
+              "diff": -0.014724310776942362,
+              "n": 228,
+              "n_control": 224
+            },
+            {
+              "rango": "6-10",
+              "diff": 0.02254505463317724,
+              "n": 243,
+              "n_control": 232
+            },
+            {
+              "rango": "sin dato",
+              "diff": 0.17365967365967366,
+              "n": 33,
+              "n_control": 26
+            }
+          ],
+          "alertas": []
+        }
+      },
+      "drift_ref_sep_nov": {
+        "n_variables": 144,
+        "max_psi": 0.007913211268068328,
+        "n_estable": 144,
+        "n_alerta": 0,
+        "n_critico": 0,
+        "score_psi": 0.002930110921414777,
+        "score_estado": "estable",
+        "thresholds": {
+          "alerta": 0.1,
+          "critico": 0.25
+        },
+        "top_variables": [
+          {
+            "variable": "RANG_INGRESO",
+            "tipo": "categorical",
+            "psi": 0.007913211268068328,
+            "estado": "estable"
+          },
+          {
+            "variable": "SDO_ACTIVO_MENOS2",
+            "tipo": "numeric",
+            "psi": 0.007698362268430117,
+            "estado": "estable"
+          },
+          {
+            "variable": "SDO_ACTIVO_MENOS5",
+            "tipo": "numeric",
+            "psi": 0.007325639334518029,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ENTID_SSFF_std",
+            "tipo": "numeric",
+            "psi": 0.00714747993568802,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.005965022618913477,
+            "estado": "estable"
+          },
+          {
+            "variable": "EDAD",
+            "tipo": "numeric",
+            "psi": 0.005960981761161872,
+            "estado": "estable"
+          },
+          {
+            "variable": "SDO_ACTIVO_mean",
+            "tipo": "numeric",
+            "psi": 0.005919946083485123,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_max",
+            "tipo": "numeric",
+            "psi": 0.005318199063865961,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ENTID_SSFF_slope",
+            "tipo": "numeric",
+            "psi": 0.00512059454421089,
+            "estado": "estable"
+          },
+          {
+            "variable": "req_months_since_last",
+            "tipo": "numeric",
+            "psi": 0.004832198993775624,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.00474805955285996,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.004747064075405116,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ENTID_SSFF_mean",
+            "tipo": "numeric",
+            "psi": 0.00470146609034966,
+            "estado": "estable"
+          },
+          {
+            "variable": "FLG_SEGURO_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.004410743263677203,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ENTID_SSFF_MENOS1",
+            "tipo": "numeric",
+            "psi": 0.004359592207481781,
+            "estado": "estable"
+          }
+        ],
+        "estado_global": "estable"
+      }
+    },
+    "202412": {
+      "evaluacion": {
+        "period": "202412",
+        "eval_date": "2025-04-01",
+        "fecha_disponible": [
+          "2025-02-01"
+        ],
+        "n_scored": 1200,
+        "n_labels_total": 1200,
+        "n_labels_disponibles": 1200,
+        "prob_media": 0.14657718916666668,
+        "pct_alto": 0.11666666666666667,
+        "model_version": "2",
+        "estado": "evaluado",
+        "n": 1200,
+        "cobertura": 1.0,
+        "tasa_observada": 0.15083333333333335,
+        "prob_media_etiquetados": 0.14657718916666668,
+        "gap_calibracion": 0.00425614416666667,
+        "auc": 0.7366283703555105,
+        "gini": 0.4732567407110211,
+        "ks": 0.3796973525122127,
+        "brier": 0.12209356126335248,
+        "ece": 0.04824480749999999,
+        "capture_top20": 0.46408839779005523,
+        "lift_top20": 2.320441988950276,
+        "tasa_por_segmento": {
+          "alto": {
+            "n": 140,
+            "tasa_real": 0.35
+          },
+          "bajo": {
+            "n": 802,
+            "tasa_real": 0.08104738154613467
+          },
+          "medio": {
+            "n": 258,
+            "tasa_real": 0.2596899224806202
+          }
+        },
+        "tasa_por_antiguedad": [
+          {
+            "rango": "0",
+            "n": 608,
+            "tasa_real": 0.23355263157894737,
+            "prob_media": 0.2103173240131579
+          },
+          {
+            "rango": "1-2",
+            "n": 110,
+            "tasa_real": 0.06363636363636363,
+            "prob_media": 0.11629839090909092
+          },
+          {
+            "rango": "3-5",
+            "n": 224,
+            "tasa_real": 0.08928571428571429,
+            "prob_media": 0.07089754910714285
+          },
+          {
+            "rango": "6-10",
+            "n": 232,
+            "tasa_real": 0.04741379310344827,
+            "prob_media": 0.05973417672413793
+          },
+          {
+            "rango": "sin dato",
+            "n": 26,
+            "tasa_real": 0.038461538461538464,
+            "prob_media": 0.21105734615384616
+          }
+        ],
+        "alertas": [
+          "captura top20 0.464 < 0.5"
+        ]
+      },
+      "drift_ref_sep_nov": {
+        "n_variables": 144,
+        "max_psi": 0.020795241136026186,
+        "n_estable": 144,
+        "n_alerta": 0,
+        "n_critico": 0,
+        "score_psi": 0.009752003305599072,
+        "score_estado": "estable",
+        "thresholds": {
+          "alerta": 0.1,
+          "critico": 0.25
+        },
+        "top_variables": [
+          {
+            "variable": "NRO_ACCES_CANAL3_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.020795241136026186,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_mean",
+            "tipo": "numeric",
+            "psi": 0.018525724445637593,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_n_active",
+            "tipo": "numeric",
+            "psi": 0.016873916637271624,
+            "estado": "estable"
+          },
+          {
+            "variable": "RANG_NRO_PRODUCTOS_MENOS0",
+            "tipo": "categorical",
+            "psi": 0.016135750979764725,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_slope",
+            "tipo": "numeric",
+            "psi": 0.014268433812113113,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_n_active",
+            "tipo": "numeric",
+            "psi": 0.013594465956720432,
+            "estado": "estable"
+          },
+          {
+            "variable": "SDO_ACTIVO_std",
+            "tipo": "numeric",
+            "psi": 0.013358967793855703,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.013311384314373127,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_std",
+            "tipo": "numeric",
+            "psi": 0.012513294614852727,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ENTID_SSFF_MENOS2",
+            "tipo": "numeric",
+            "psi": 0.012455093207362862,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_delta",
+            "tipo": "numeric",
+            "psi": 0.01193377950953992,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ENTID_SSFF_MENOS0",
+            "tipo": "numeric",
+            "psi": 0.011803237768748368,
+            "estado": "estable"
+          },
+          {
+            "variable": "RANG_INGRESO",
+            "tipo": "categorical",
+            "psi": 0.011411686889030005,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_slope",
+            "tipo": "numeric",
+            "psi": 0.011385415043716225,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL3_mean",
+            "tipo": "numeric",
+            "psi": 0.011206958820135424,
+            "estado": "estable"
+          }
+        ],
+        "estado_global": "estable"
+      }
+    },
+    "202501": {
+      "evaluacion": {
+        "period": "202501",
+        "eval_date": "2025-04-01",
+        "fecha_disponible": [
+          "2025-03-01"
+        ],
+        "n_scored": 1200,
+        "n_labels_total": 1200,
+        "n_labels_disponibles": 1200,
+        "prob_media": 0.15626981416666666,
+        "pct_alto": 0.12416666666666666,
+        "model_version": "2",
+        "estado": "evaluado",
+        "n": 1200,
+        "cobertura": 1.0,
+        "tasa_observada": 0.16416666666666666,
+        "prob_media_etiquetados": 0.15626981416666666,
+        "gap_calibracion": 0.007896852499999996,
+        "auc": 0.7497380953585943,
+        "gini": 0.4994761907171885,
+        "ks": 0.36151950240648617,
+        "brier": 0.1254248128548975,
+        "ece": 0.04388603250000001,
+        "capture_top20": 0.4467005076142132,
+        "lift_top20": 2.233502538071066,
+        "tasa_por_segmento": {
+          "alto": {
+            "n": 149,
+            "tasa_real": 0.3959731543624161
+          },
+          "bajo": {
+            "n": 792,
+            "tasa_real": 0.08964646464646464
+          },
+          "medio": {
+            "n": 259,
+            "tasa_real": 0.25868725868725867
+          }
+        },
+        "tasa_por_antiguedad": [
+          {
+            "rango": "0",
+            "n": 619,
+            "tasa_real": 0.2310177705977383,
+            "prob_media": 0.23693900969305332
+          },
+          {
+            "rango": "1-2",
+            "n": 110,
+            "tasa_real": 0.07272727272727272,
+            "prob_media": 0.08473516363636364
+          },
+          {
+            "rango": "3-5",
+            "n": 217,
+            "tasa_real": 0.11981566820276497,
+            "prob_media": 0.06484209677419356
+          },
+          {
+            "rango": "6-10",
+            "n": 226,
+            "tasa_real": 0.05309734513274336,
+            "prob_media": 0.05104871238938053
+          },
+          {
+            "rango": "sin dato",
+            "n": 28,
+            "tasa_real": 0.2857142857142857,
+            "prob_media": 0.21178278571428572
+          }
+        ],
+        "alertas": [
+          "captura top20 0.447 < 0.5"
+        ],
+        "vs_control": {
+          "control_period": "202412",
+          "auc_control": 0.7366283703555105,
+          "auc_diff": 0.013109725003083716,
+          "decision": {
+            "auc_drop": -0.01311,
+            "ks_drop": 0.018178,
+            "reentrenar": true,
+            "motivos": [
+              "captura top20 0.4467 < 0.5"
+            ]
+          },
+          "tasa_por_antiguedad_diff": [
+            {
+              "rango": "0",
+              "diff": -0.002534860981209086,
+              "n": 619,
+              "n_control": 608
+            },
+            {
+              "rango": "1-2",
+              "diff": 0.009090909090909094,
+              "n": 110,
+              "n_control": 110
+            },
+            {
+              "rango": "3-5",
+              "diff": 0.030529953917050684,
+              "n": 217,
+              "n_control": 224
+            },
+            {
+              "rango": "6-10",
+              "diff": 0.005683552029295089,
+              "n": 226,
+              "n_control": 232
+            },
+            {
+              "rango": "sin dato",
+              "diff": 0.24725274725274723,
+              "n": 28,
+              "n_control": 26
+            }
+          ],
+          "alertas": []
+        }
+      },
+      "drift_ref_sep_nov": {
+        "n_variables": 144,
+        "max_psi": 0.3550931658494221,
+        "n_estable": 134,
+        "n_alerta": 9,
+        "n_critico": 1,
+        "score_psi": 0.01045973353702238,
+        "score_estado": "estable",
+        "thresholds": {
+          "alerta": 0.1,
+          "critico": 0.25
+        },
+        "top_variables": [
+          {
+            "variable": "FLAG_LIMA_PROVINCIA",
+            "tipo": "categorical",
+            "psi": 0.3550931658494221,
+            "estado": "critico"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_MENOS0",
+            "tipo": "numeric",
+            "psi": 0.20965882567351415,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_MENOS1",
+            "tipo": "numeric",
+            "psi": 0.16435519764055873,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_n_active",
+            "tipo": "numeric",
+            "psi": 0.1628451306051242,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_mean",
+            "tipo": "numeric",
+            "psi": 0.16232500725228938,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_max",
+            "tipo": "numeric",
+            "psi": 0.16025737099477025,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_std",
+            "tipo": "numeric",
+            "psi": 0.159475615380284,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.14546643077486726,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.12307589222765652,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_delta",
+            "tipo": "numeric",
+            "psi": 0.10479705447861846,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_slope",
+            "tipo": "numeric",
+            "psi": 0.09658204326698953,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_slope",
+            "tipo": "numeric",
+            "psi": 0.05573203478396777,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_delta",
+            "tipo": "numeric",
+            "psi": 0.04992254939636562,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_std",
+            "tipo": "numeric",
+            "psi": 0.04901077150578908,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.04622294531410129,
+            "estado": "estable"
+          }
+        ],
+        "estado_global": "critico"
+      }
+    },
+    "202502": {
+      "evaluacion": {
+        "period": "202502",
+        "eval_date": "2025-04-01",
+        "fecha_disponible": [
+          "2025-04-01"
+        ],
+        "n_scored": 1200,
+        "n_labels_total": 1200,
+        "n_labels_disponibles": 1200,
+        "prob_media": 0.1466483325,
+        "pct_alto": 0.115,
+        "model_version": "2",
+        "estado": "evaluado",
+        "n": 1200,
+        "cobertura": 1.0,
+        "tasa_observada": 0.15083333333333335,
+        "prob_media_etiquetados": 0.1466483325,
+        "gap_calibracion": 0.004185000833333341,
+        "auc": 0.7366066829683527,
+        "gini": 0.4732133659367055,
+        "ks": 0.3840673610245121,
+        "brier": 0.12311172279780248,
+        "ece": 0.0490554275,
+        "capture_top20": 0.425414364640884,
+        "lift_top20": 2.1270718232044197,
+        "tasa_por_segmento": {
+          "alto": {
+            "n": 138,
+            "tasa_real": 0.34782608695652173
+          },
+          "bajo": {
+            "n": 793,
+            "tasa_real": 0.08827238335435057
+          },
+          "medio": {
+            "n": 269,
+            "tasa_real": 0.2342007434944238
+          }
+        },
+        "tasa_por_antiguedad": [
+          {
+            "rango": "0",
+            "n": 559,
+            "tasa_real": 0.23076923076923078,
+            "prob_media": 0.22960730053667264
+          },
+          {
+            "rango": "1-2",
+            "n": 122,
+            "tasa_real": 0.09836065573770492,
+            "prob_media": 0.10089247540983606
+          },
+          {
+            "rango": "3-5",
+            "n": 231,
+            "tasa_real": 0.06493506493506493,
+            "prob_media": 0.06870474458874459
+          },
+          {
+            "rango": "6-10",
+            "n": 265,
+            "tasa_real": 0.08679245283018867,
+            "prob_media": 0.052084784905660375
+          },
+          {
+            "rango": "11+",
+            "n": 1,
+            "tasa_real": 1.0,
+            "prob_media": 0.150952
+          },
+          {
+            "rango": "sin dato",
+            "n": 22,
+            "tasa_real": 0.045454545454545456,
+            "prob_media": 0.24974636363636363
+          }
+        ],
+        "alertas": [
+          "captura top20 0.425 < 0.5"
+        ],
+        "vs_control": {
+          "control_period": "202412",
+          "auc_control": 0.7366283703555105,
+          "auc_diff": -2.1687387157798277e-05,
+          "decision": {
+            "auc_drop": 2.2e-05,
+            "ks_drop": -0.00437,
+            "reentrenar": true,
+            "motivos": [
+              "captura top20 0.4254 < 0.5"
+            ]
+          },
+          "tasa_por_antiguedad_diff": [
+            {
+              "rango": "0",
+              "diff": -0.0027834008097165908,
+              "n": 559,
+              "n_control": 608
+            },
+            {
+              "rango": "1-2",
+              "diff": 0.034724292101341286,
+              "n": 122,
+              "n_control": 110
+            },
+            {
+              "rango": "3-5",
+              "diff": -0.02435064935064936,
+              "n": 231,
+              "n_control": 224
+            },
+            {
+              "rango": "6-10",
+              "diff": 0.0393786597267404,
+              "n": 265,
+              "n_control": 232
+            },
+            {
+              "rango": "sin dato",
+              "diff": 0.006993006993006992,
+              "n": 22,
+              "n_control": 26
+            }
+          ],
+          "alertas": []
+        }
+      },
+      "drift_ref_sep_nov": {
+        "n_variables": 144,
+        "max_psi": 0.26427144797383567,
+        "n_estable": 132,
+        "n_alerta": 10,
+        "n_critico": 2,
+        "score_psi": 0.013545919197108926,
+        "score_estado": "estable",
+        "thresholds": {
+          "alerta": 0.1,
+          "critico": 0.25
+        },
+        "top_variables": [
+          {
+            "variable": "FLAG_LIMA_PROVINCIA",
+            "tipo": "categorical",
+            "psi": 0.26427144797383567,
+            "estado": "critico"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_MENOS0",
+            "tipo": "numeric",
+            "psi": 0.2596060441583874,
+            "estado": "critico"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_n_active",
+            "tipo": "numeric",
+            "psi": 0.2351685013512908,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_max",
+            "tipo": "numeric",
+            "psi": 0.22221745313647637,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_mean",
+            "tipo": "numeric",
+            "psi": 0.22108342998230918,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_MENOS1",
+            "tipo": "numeric",
+            "psi": 0.2133185320764917,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_std",
+            "tipo": "numeric",
+            "psi": 0.20263707805846082,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_recent_vs_old",
+            "tipo": "numeric",
+            "psi": 0.16248249963443762,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_slope",
+            "tipo": "numeric",
+            "psi": 0.16079410427586052,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_last_vs_mean",
+            "tipo": "numeric",
+            "psi": 0.15940772639946818,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_delta",
+            "tipo": "numeric",
+            "psi": 0.13769715288088652,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_min",
+            "tipo": "numeric",
+            "psi": 0.10479637915955084,
+            "estado": "alerta"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_MENOS2",
+            "tipo": "numeric",
+            "psi": 0.09527519560754796,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_CANAL2_MENOS3",
+            "tipo": "numeric",
+            "psi": 0.09125522858018574,
+            "estado": "estable"
+          },
+          {
+            "variable": "NRO_ACCES_TOTAL_max",
+            "tipo": "numeric",
+            "psi": 0.09073684397911899,
+            "estado": "estable"
+          }
+        ],
+        "estado_global": "critico"
+      }
+    }
+  }
+}

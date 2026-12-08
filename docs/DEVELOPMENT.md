@@ -168,8 +168,8 @@ S3 se accede solo con boto3 (sin s3fs): lectura `get_object` en memoria, escritu
 > **Ultimo entrenamiento (protocolo train/valid/test, SIN DICTAMEN)**, MLflow local. En AWS,
 > `train.yml` (run 47991870942) lo registro como `bank-attrition` **v2** `@challenger` con las mismas
 > metricas, y desde el 08/12/2026 **la API online sirve v2** (PR #37 a `config/model.json`, canary
-> `d-XRDOSCY8N` promovido). El batch carga `@champion`, que **sigue en v1** = HistGradientBoosting
-> con DICTAMEN (AUC test 0.840) hasta mover el alias (`train.yml` corrio con `promote=false`).
+> `d-XRDOSCY8N` promovido). Desde el PR #39 el batch tambien usa la version de `config/model.json`
+> (tarea ECS rev. 19, `MODEL_VERSION=2`); la v1 = HistGradientBoosting con DICTAMEN (AUC test 0.840).
 
 Datos: 56,000 clientes train (tasa de fuga 15.46%), split estratificado 60/20/20 (seed 42):
 33,600 train / 11,200 valid / 11,200 test (el mismo test que el split historico 80/20); 144
