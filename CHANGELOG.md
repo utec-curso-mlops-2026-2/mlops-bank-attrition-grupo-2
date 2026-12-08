@@ -4,6 +4,34 @@ Todos los cambios relevantes del proyecto se documentan en este archivo.
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado
 [SemVer](https://semver.org/lang/es/).
 
+## [1.3.0](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.2.0...v1.3.0) (2026-12-08)
+
+
+### Agregado
+
+* **ml:** excluye DICTAMEN de las variables del modelo ([#36](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/36)) ([07c522f](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/07c522f4cc79a197d1d8b73c96f167dbfd5c6f45))
+* **mlops:** el batch usa la versión del modelo de config/model.json ([#39](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/39)) ([19d7bf7](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/19d7bf7274f1cf88c639c645b511f375a91874df))
+* **mlops:** herramientas para la demo en vivo del canary del modelo ([#26](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/26)) ([dd5938a](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/dd5938ab71373bfc50280c662febe4bd0bfe6c1a))
+* **mlops:** prepara los lotes nuevos y evalúa con etiquetas ([#35](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/35)) ([04e3859](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/04e38596750ad0137a465a002c8fbfb9d00fd184))
+* **ml:** promueve el modelo v2 (sin DICTAMEN) a la API online ([#37](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/37)) ([6eb67ef](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/6eb67ef3902c87a4a32ececa15b8bb3e29b39247))
+* **ml:** split train/valid/test, calibración y métricas top 20 % ([#28](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/28)) ([b0d4e56](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/b0d4e56ebf2fac3ef86334528867b149722dfcc7))
+
+
+### Corregido
+
+* **mlops:** pre-calienta la nueva versión antes del canary (hook de CodeDeploy) ([#40](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/40)) ([6269928](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/6269928dc0d1b27e7d75a9284bfd58cc12daf669))
+
+
+### Build y dependencias
+
+* **deps:** consolida actualizaciones de Dependabot (07/12) ([#34](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/34)) ([a6b3423](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/a6b3423b116a6e0e06aaafe652ad530707efe217))
+
+
+### Documentación
+
+* evidencia del canary real v1 → v2 ([#38](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/38)) ([99f9690](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/99f96905cf5307e14147a1272430ec4c45e7e286))
+* resultados del monitoreo de lotes con la v2 en AWS ([#41](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/41)) ([e060e47](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/e060e4711d77e132b68e5d07ad709b3651a9f7ff))
+
 ## [1.2.0](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.1.0...v1.2.0) (2026-12-06)
 
 
