@@ -312,9 +312,10 @@ perder revisión ni trazabilidad (cada versión es un tag `vX.Y.Z` con su change
 
 | Integrante | GitHub | Rol | Responsabilidad |
 |---|---|---|---|
-| Max Houston Ramírez Martel | `@soyHouston256` | Data Scientist y DevOps Engineer | Responsable técnico: revisa, aprueba y mergea todos los PRs |
+| Max Houston Ramirez Martel | `@soyHouston256` | Data Scientist y DevOps Engineer | Responsable técnico: revisa, aprueba y mergea todos los PRs |
+| Alexander Rodríguez Carreño | `@alexrc1025` | Contribuidor (ML) | PR #28: split train/valid/test, calibración y métricas top 20 % |
 
-> El equipo original fue de 4 integrantes; 3 no participaron (ver comunicación con docentes).
+> El equipo original fue de 4 integrantes; 2 no participaron (ver comunicación con docentes).
 
 ### Agente de IA: attrition-bot[bot] (automatización, no integrante)
 

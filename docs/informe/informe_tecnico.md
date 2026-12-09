@@ -1,7 +1,9 @@
 ---
 title: "Predicción de fuga de clientes de UTEC Bank - Solución MLOps de punta a punta"
 subtitle: "Trabajo Integrador - Curso MLOps - UTEC Posgrado"
-author: "Grupo 2: Max Houston Ramírez Martel (Data Scientist y DevOps Engineer)"
+author: |
+  Grupo 2: Max Houston Ramirez Martel (Data Scientist y DevOps Engineer)\
+  y Alexander Rodríguez Carreño
 date: "Diciembre 2026"
 lang: es
 header-includes:
@@ -420,8 +422,8 @@ schedule:** el 1 de enero el batch calculará `PERIOD=202612` y buscará `raw/20
 existe; hay que subir los datos del mes o fijar `PERIOD` en el *input* del schedule. (8)
 **Proceso:** el plan GitHub Free no permite *branch protection* ni revisores requeridos en
 repos privados, así que la regla "solo por PR con CI verde" se cumple por disciplina y no está
-forzada por la plataforma; y al ser un único integrante activo no hay *approve* formal de un
-segundo revisor. (9) La v1 se registró ejecutando el CLI contra el tracking server remoto; la v2 ya se entrenó
+forzada por la plataforma; y como el responsable técnico revisa y mergea todos los PRs, no hay
+*approve* formal de un segundo revisor. (9) La v1 se registró ejecutando el CLI contra el tracking server remoto; la v2 ya se entrenó
 con `train.yml` en Actions (08/12/2026). (10) MLflow 3.x
 bloquea la UI desde un origen no reconocido (403 *Blocked cross-origin request*; runs en blanco
 vía IP pública): se corrigió con `MLFLOW_SERVER_CORS_ALLOWED_ORIGINS`/`MLFLOW_SERVER_ALLOWED_HOSTS`
@@ -451,9 +453,10 @@ cambio solo requiere modificar `MLFLOW_TRACKING_URI`, no el código.
 
 | Integrante | Rol | Responsabilidad |
 |---|---|---|
-| Max Houston Ramírez Martel | Data Scientist y DevOps Engineer | Responsable técnico: desarrolla, revisa y mergea todos los PRs |
+| Max Houston Ramirez Martel | Data Scientist y DevOps Engineer | Responsable técnico: desarrolla, revisa y mergea todos los PRs |
+| Alexander Rodríguez Carreño | Contribuidor (ML) | PR #28: split train/valid/test, calibración y métricas top 20 % |
 
-El equipo original fue de 4 integrantes; 3 no participaron (comunicado a los docentes).
+El equipo original fue de 4 integrantes; 2 no participaron (comunicado a los docentes).
 **attrition-bot[bot]** es una GitHub App con tres personalidades (Data Engineering, ML
 Engineering, MLOps) que abre PRs desde ramas `bot/<personalidad>/...` (p. ej. el PR de release
 #9); es un **agente de IA, no un integrante**: no aprueba ni mergea.

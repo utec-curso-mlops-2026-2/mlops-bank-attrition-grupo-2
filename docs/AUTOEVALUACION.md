@@ -10,7 +10,7 @@ Bueno (75 %), En desarrollo (50 %), Insuficiente (25 %).
 
 | # | Criterio | Pts | Nivel estimado | Evidencia / brecha restante |
 |---|---|---|---|---|
-| 1 | Git / GitHub | 8 | Bueno-Excelente | PRs con Conventional Commits, squash, release-please (v1.0.0 -> v1.3.0), bot. Brecha: un solo integrante activo; GitHub Free no permite *branch protection* en repos privados. |
+| 1 | Git / GitHub | 8 | Bueno-Excelente | PRs con Conventional Commits, squash, release-please (v1.0.0 -> v1.3.0), bot. Brecha: un responsable técnico revisa y mergea todo (un integrante más contribuyó con el PR #28); GitHub Free no permite *branch protection* en repos privados. |
 | 2 | Pipeline de entrenamiento | 10 | **Excelente** | 5 modelos, split 60/20/20, selección en valid, calibración, test intocable. |
 | 3 | Datos / Feature Store | 7 | Bueno | S3 `raw/<yyyymm>/` + SHA-256 en cada run. Feature Store implementado pero no desplegado (costo). |
 | 4 | MLflow tracking | 8 | **Excelente** | Tracking server remoto (EC2 + S3) usado por `train.yml` y el batch. |
@@ -35,8 +35,10 @@ Bueno (75 %), En desarrollo (50 %), Insuficiente (25 %).
 reales), `CODEOWNERS`, plantilla de PR e issues, dependabot, `CONTRIBUTING.md` (trunk-based,
 Conventional Commits validados en el título del PR, squash merge), release-please (SemVer, de
 v1.0.0 a v1.3.0) y etiquetado automático por scope. Desviación consciente: los lineamientos
-piden gitflow y se usa trunk-based (justificado en README §8 e informe §6). Equipo: un integrante
-activo (el original fue de 4; 3 no participaron, ver comunicación con docentes); los PRs
+piden gitflow y se usa trunk-based (justificado en README §8 e informe §6). Equipo: Max Houston
+Ramirez Martel (responsable técnico) y Alexander Rodríguez Carreño (PR #28: split
+train/valid/test, calibración y métricas top 20 %); el original fue de 4 y 2 no participaron (ver
+comunicación con docentes); los PRs
 automatizados los abre `attrition-bot[bot]` y todos los revisa y mergea el responsable técnico.
 
 **2. Pipeline de entrenamiento.** Scripts modulares en `src/attrition`, cruce clientes +
