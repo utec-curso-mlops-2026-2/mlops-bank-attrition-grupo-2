@@ -39,13 +39,13 @@ a 6 meses** y se consume de dos formas:
 
 | Si contactamos al... | ...capturamos este % de las fugas | vs. contacto al azar |
 |---|---|---|
-| 10 % de clientes de mayor riesgo | **40.1 %** | 4.0 veces más eficiente |
-| 20 % de clientes de mayor riesgo | **60.2 %** | 3.0 veces más eficiente |
+| 10 % de clientes de mayor riesgo | **40.6 %** | 4.1 veces más eficiente |
+| 20 % de clientes de mayor riesgo | **59.9 %** | 3.0 veces más eficiente |
 
 En el mes de aplicación (14 000 clientes) esto equivale a llegar a **~1 300 de las ~2 165 fugas
 esperadas contactando solo a 2 800 clientes**. Con supuestos conservadores (25 % de efectividad
 de la oferta, S/ 500 de margen anual por cliente, S/ 10 por contacto) la campaña retendría
-**~326 clientes/mes (vs. ~108 al azar)**, con un beneficio neto estimado de **S/ 135 000
+**~324 clientes/mes (vs. ~108 al azar)**, con un beneficio neto estimado de **S/ 134 000
 mensuales** (§4.4; supuestos a validar con Finanzas).
 
 **Confiabilidad.** Cada versión del modelo queda registrada y auditada y solo pasa a producción
@@ -74,16 +74,16 @@ priorizado para campañas; (b) consulta online en el contact center.
 
 **Criterios de éxito** (definidos antes de modelar, codificados en `config/config.yaml`):
 
-| Tipo | Criterio | Umbral | Modelo en producción (v1) |
+| Tipo | Criterio | Umbral | Modelo en producción (v2) |
 |---|---|---|---|
-| Discriminación | AUC en test | >= 0.70 | **0.840** |
-| Separación | KS en test | >= 0.30 | **0.516** |
-| Sobreajuste | AUC train - AUC test | <= 0.05 | 0.040 |
-| Negocio | % de fugas capturadas en top 20 % | >= 50 % | **60.2 %** |
+| Discriminación | AUC en test | >= 0.70 | **0.839** |
+| Separación | KS en test | >= 0.30 | **0.514** |
+| Sobreajuste | AUC train - AUC test | <= 0.05 | 0.038 |
+| Negocio | % de fugas capturadas en top 20 % | >= 50 % | **59.9 %** |
 | Operación | Batch programado escribe en S3; API devuelve versión del modelo; drift reportado | - | Cumplido y evidenciado (§6-§7, anexo) |
 
-Los tres primeros forman la **compuerta de validación** que todo modelo debe superar antes de
-ser promovido a `@champion` en el Model Registry.
+Los tres primeros forman la **compuerta de validación** del Model Registry, que todo modelo debe
+superar antes de llegar a producción.
 
 # 3. Datos, features y Feature Store
 
@@ -186,7 +186,7 @@ diferencia entre algoritmos: el *feature engineering* aportó más que el *tunin
 en datos tabulares. Las variables más importantes (ganancia de LightGBM) son rango de saldo
 pasivo, rango de ingreso, antigüedad y la tendencia del uso de canales (último mes vs. promedio).
 
-## 4.3 Scoring del mes de aplicación (OOT 202408, corrida programada en AWS)
+## 4.3 Scoring del mes de aplicación (OOT 202408, corrida programada en AWS del 02/12/2026)
 
 14 000 clientes puntuados con `models:/bank-attrition@champion` (v1): score medio 0.157
 (coherente con la tasa histórica de 15.5 %); segmentos **alto (p >= 0.35) 1 754 (12.5 %)**,
@@ -201,8 +201,8 @@ activa con 2 o más reclamos en la ventana, sin usar DICTAMEN.
 | Estrategia (14 000 clientes, ~2 165 fugas esperadas) | Contactos | Fugas alcanzadas | Retenidos (25 %) | Margen retenido | Costo contacto | Neto/mes |
 |---|---|---|---|---|---|---|
 | Al azar (20 %) | 2 800 | ~433 | ~108 | S/ 54 000 | S/ 28 000 | S/ 26 000 |
-| **Modelo, top 20 %** | 2 800 | **~1 302** | **~326** | S/ 163 000 | S/ 28 000 | **S/ 135 000** |
-| Modelo, top 10 % | 1 400 | ~869 | ~217 | S/ 108 500 | S/ 14 000 | S/ 94 500 |
+| **Modelo, top 20 %** | 2 800 | **~1 297** | **~324** | S/ 162 000 | S/ 28 000 | **S/ 134 000** |
+| Modelo, top 10 % | 1 400 | ~879 | ~220 | S/ 110 000 | S/ 14 000 | S/ 96 000 |
 
 **Supuestos (no son datos del caso; validar con Finanzas):** se retiene el 25 % de quienes iban
 a fugar y reciben la oferta; margen anual por cliente retenido S/ 500; contacto + incentivo
@@ -219,7 +219,7 @@ de control aleatorio para medir el *uplift* real.
 | Datos | S3 `raw/<yyyymm>/`, `scores/`, `monitoring/` | Barato, versionado y cifrado; estructura por fecha de corte. |
 | Experimentos y modelos | MLflow server en **EC2 t3.medium** + artefactos en S3, basic-auth | Servidor remoto compartido (R4) con Registry y aliases. t3.small se quedó sin memoria (OOM); se apaga entre usos. |
 | Batch | **ECS Fargate + EventBridge Scheduler** | Contenedor que corre ~1 min al mes: se paga solo ese tiempo. Ejecuta el mismo CLI que en local (scoring + drift + métricas). SageMaker Batch Transform se descartó: no ejecuta el paso de drift ni arma la tabla de negocio y exige empaquetar un SageMaker Model, sin beneficio para 14 000 filas. |
-| Online | **API Gateway HTTP API + Lambda (imagen de contenedor)**, alias `live` con **CodeDeploy canary 10 %** (5 min por defecto; 10 min en la promoción v1 -> v2) | Demanda baja e intermitente: pago por invocación frente a un SageMaker endpoint 24/7. *Trade-off* medido: ~0.5 s en caliente y **~19 s en cold start** (carga del modelo desde el Registry). |
+| Online | **API Gateway HTTP API + Lambda (imagen de contenedor)**, alias `live` con **CodeDeploy canary 10 % / 10 min** con hook de pre-calentamiento | Demanda baja e intermitente: pago por invocación frente a un SageMaker endpoint 24/7. *Trade-off* medido: ~0.5 s en caliente y **~19 s en cold start** (carga del modelo desde el Registry), que el hook absorbe antes del canary. |
 | Observabilidad | CloudWatch Logs/Metrics/Alarms + SNS (email) + AWS Budgets (USD 20, a nivel de cuenta compartida) | Logs JSON consultables; alarmas de drift, fallas del batch, errores 5xx y latencia p95. |
 | IaC | CloudFormation: **4 stacks** `utec-bank-attrition-base`, `-mlflow`, `-batch`, `-online` | Reproducible, validado con `cfn-lint` en CI; `make teardown` ordenado para ahorrar. |
 
@@ -238,7 +238,7 @@ Conventional Commits validados (`pr-title.yml`; scopes `data`, `ml`, `mlops`, `d
 `cd.yml`), por lo que `develop`, `release/*` y `hotfix/*` solo añadían sincronizaciones y
 conflictos sin aportar control. La revisión se mantiene (todo entra por PR, ver #8, #14, #15,
 #16) y la trazabilidad de versiones la dan los tags **SemVer** que release-please genera a partir
-de los commits (`v1.0.0` -> `v1.0.1`, PR #9). La migración se hizo en el PR #8.
+de los commits (de `v1.0.0` a `v1.3.0`; p. ej. el PR de release #9). La migración se hizo en el PR #8.
 
 **Datos:** S3 por fecha de corte + SHA-256 en cada run. **Modelos (R5):** MLflow Model (flavor
 sklearn: `Pipeline` de preprocesamiento + modelo) con `signature`, `input_example` y
@@ -249,7 +249,7 @@ sklearn: `Pipeline` de preprocesamiento + modelo) con `signature`, `input_exampl
 
 | Workflow | Disparador | Pasos |
 |---|---|---|
-| `ci.yml` | PR y push a `master` | ruff, pytest + cobertura (96 tests), cfn-lint, actionlint, shellcheck, build de imágenes; job agregador `ci-ok`. |
+| `ci.yml` | PR y push a `master` | ruff, pytest + cobertura (186 tests), cfn-lint, actionlint, shellcheck, build de imágenes; job agregador `ci-ok`. |
 | `cd.yml` | push a `master` | Build y push a ECR (tag = SHA) de batch y online -> deploy CloudFormation (environment `production`) -> smoke test `/health`, `/model-info`, `/predict`. Run real del release 1.0.1: **verde** (build ~3 min, deploy 8 min, smoke 47 s). |
 | `train.yml` | `workflow_dispatch` y cron mensual opcional (`RETRAIN_ENABLED`) | OIDC -> S3; `attrition train`; job `promote` separado con outputs entre jobs (versión, champion antes/después). |
 | `release-please.yml` | push a `master` | PR `chore: release x.y.z` (CHANGELOG + versión), tag y GitHub Release. |
@@ -262,14 +262,14 @@ stack batch hacía rollback); #16 el smoke test fallaba por `read` sin salto de 
 `set -e`. Tras los tres, el CD quedó en verde de punta a punta.
 
 **Despliegue online:** cada imagen o versión de modelo nueva crea una versión de Lambda y
-CodeDeploy mueve el alias `live` con canary 10 % (5 o 10 min, variable `ONLINE_DEPLOYMENT_PREFERENCE`),
-con *rollback* automático si salta `api-5xx`, `lambda-errors` o la **alarma de calidad**
-`model-high-risk`: % de predicciones "alto" de la versión nueva > `max_high_risk_rate` con >= 30
+CodeDeploy, tras el hook de pre-calentamiento, mueve el alias `live` con canary 10 % (10 min en
+producción, variable `ONLINE_DEPLOYMENT_PREFERENCE`), con *rollback* automático si salta `api-5xx`, `lambda-errors` o la **alarma de calidad**
+`model-high-risk`: % de predicciones "alto" de la versión nueva > `max_high_risk_rate` (0.23) con >= 30
 predicciones/min, **2 de 2 minutos**. **Nuevo modelo:** la API online y el batch leen la misma
 versión fija de `config/model.json`; promoverla es un PR que cambia ese archivo (online con canary,
 el batch la usa desde su próxima ejecución; rollback = revertir el PR).
 
-**Evidencia en AWS.** Online: `POST /predict` del cliente 31419 devolvió `probabilidad_fuga`
+**Evidencia en AWS (02/12/2026, v1).** Online: `POST /predict` del cliente 31419 devolvió `probabilidad_fuga`
 0.547646, segmento `alto`, `regla_oferta` `atencion_preferente`, `version_modelo` "1",
 `model_alias` "champion"; **la misma probabilidad que le asignó el batch** (sin
 *training-serving skew*). Batch: además de una corrida manual (07:51), la **ejecución automática**
@@ -338,18 +338,22 @@ v2). El stack quedó en `UPDATE_ROLLBACK_COMPLETE` y el CD falló, como debía. 
 *cold start* de la versión nueva lo pagaban usuarios reales. **Corrección (PR #40):** hook
 `BeforeAllowTraffic` de CodeDeploy que invoca la versión nueva **directo** (fuera del alias: no
 cuenta en las alarmas) hasta que 3 entornos tienen el modelo cargado; recién ahí se mueve
-tráfico, y si no lo logra en 8 min el deployment falla sin tráfico. *Postmortem* completo en
+tráfico, y si no lo logra en 8 min el deployment falla sin tráfico. **Verificación
+(d-XFC37409N, 02:00-02:11):** el hook pre-calentó la versión nueva durante **73 s** antes de
+mover tráfico y el canary 10 % / 10 min terminó **Succeeded** con **0 errores** en el alias
+`live` (anexo A8). El historial de CodeDeploy (anexo A8) muestra la secuencia: promoción v1 -> v2,
+canary detenido, *rollback* automático y despliegue corregido. *Postmortem*:
 `docs/incidentes/2026-12-08-rollback-cold-start.md`.
 
 # 7. Monitoreo
 
-**Data drift (R9).** Como paso del batch se calcula el PSI de las 150 variables y del score
+**Data drift (R9).** Como paso del batch se calcula el PSI de cada variable (144 en la v2) y del score
 contra el perfil de entrenamiento guardado con el modelo, con semáforo < 0.10 estable, 0.10-0.25
 alerta, > 0.25 crítico. El reporte (JSON, CSV, HTML) se guarda en `monitoring/<yyyymm>/` y en
 MLflow; `max_psi`, `score_psi` y `n_variables_criticas` se publican en CloudWatch, con alarma
 (> 0.25) -> SNS -> email.
 
-**Resultado real 202408 (AWS):** **150/150 variables estables**, max PSI 0.0014
+**Resultado real 202408 (AWS, v1, 02/12/2026):** **150/150 variables estables**, max PSI 0.0014
 (`NRO_ACCES_TOTAL_mean`), PSI del score 0.0006. Es lo esperado: referencia y periodo puntuado
 provienen de la misma muestra. **Alertas probadas en real:** durante el despliegue, los *cold
 starts* de la Lambda (~19-29 s) dispararon la alarma de latencia p95 (umbral 3 s) y el correo de
@@ -470,7 +474,7 @@ Evidencias textuales completas (comandos, ARNs, logs, salidas) en `docs/evidenci
 (`batch_202408.md`, `online.md` y `artifacts/`). Las capturas se guardan en
 `docs/evidencias/img/`.
 
-**A1. Scores en S3 (`scores/202408/scores_202408.csv`, corrida programada, primeras filas).**
+**A1. Scores en S3 (`scores/202408/scores_202408.csv`, corrida programada del 02/12/2026 con la v1, primeras filas).**
 
 | id_cliente | probabilidad_fuga | decil | segmento_riesgo | fecha_score | version_modelo | model_alias |
 |---|---|---|---|---|---|---|
@@ -508,7 +512,7 @@ POST https://zc3dk9q0s6.execute-api.us-east-1.amazonaws.com/predict  (examples/r
  "regla_oferta": "atencion_preferente", "version_modelo": "1", "model_alias": "champion", ...}
 ```
 
-**A5. Capturas** (cuenta, IP pública y correo de la cuenta tapados).
+**A5. Capturas del 02-03/12/2026, con la v1 en producción** (cuenta, IP pública y correo de la cuenta tapados).
 
 ![MLflow (AWS): runs `train-202408`, `batch-score-202408` y `drift-202408` del experimento bank-attrition](../evidencias/img/c04_mlflow_runs.png){width=78%}
 
@@ -558,5 +562,11 @@ Lima, `models:/bank-attrition/2`, run `4d333c07...`).
 Tasa de fuga por rango de antigüedad vs diciembre: ene 0: 23.1 % (-0.3 pp), 1-2: 7.3 % (+0.9),
 3-5: 12.0 % (+3.1), 6-10: 5.3 % (+0.6); feb 0: 23.1 % (-0.3), 1-2: 9.8 % (+3.5), 3-5: 6.5 %
 (-2.4), 6-10: 8.7 % (+3.9). Ningún rango con >= 30 clientes supera el umbral de 10 pp.
+
+**A8. Corrección del *cold start* verificada (08/12/2026).**
+
+![Hook `BeforeAllowTraffic` del deployment d-XFC37409N: pre-calentamiento de 73 s (02:00:20 -> 02:01:33) antes de mover tráfico; `AllowTraffic` (canary 10 % / 10 min) y `AfterAllowTraffic` Succeeded; 0 errores de Lambda en el alias `live` (salida de la AWS CLI renderizada como imagen)](../evidencias/img/c11_hook_prewarm.png){width=80%}
+
+![CodeDeploy, *Deployment history*: d-XRDOSCY8N (promoción v1 -> v2, Succeeded), d-9RGTWNZ8N (Stopped por la alarma), d-WFOV4PZ8N (*rollback* iniciado por CodeDeploy) y d-XFC37409N (despliegue con el hook; en curso al capturar, luego Succeeded 02:11), sobre los despliegues desde el 02/12](../evidencias/img/c11_codedeploy_historial.png){width=95%}
 
 ![AWS Budgets: `utec-bank-attrition-prod-monthly` (USD 20) en "Exceeded (2)" con USD 66 usados. Mide toda la cuenta compartida del curso (recursos de otros equipos), no solo este proyecto, cuyo gasto es de pocos dólares; que la alerta salte prueba que el aviso funciona](../evidencias/img/c00_budget.png){width=80%}

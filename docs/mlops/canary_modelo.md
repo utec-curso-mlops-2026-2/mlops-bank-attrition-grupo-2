@@ -71,7 +71,7 @@ tráfico que atiende el modelo nuevo; el 90 % del modelo anterior no diluye la s
   meses, pero un modelo que casi duplica la proporción de "alto" se revierte.
 - Si se promueve un modelo **calibrado** (protocolo train/valid/test, #28), recalcular el umbral
   con su tasa de "alto" (× 1.75): el último entrenamiento da 13.0 % en test y 13.1 % en el OOT
-  -> ~0.23, por encima de 0.22. Producción (v1) no cambia, así que `config/model.json` se queda en 0.22.
+  -> ~0.23. Así se hizo al promover la v2 (PR #37): `config/model.json` pasó a `0.23`.
 - `min_predictions = 30`: con p = 0.125 y 30 predicciones/min, la probabilidad de superar 0.22 por
   azar en un minuto es ~7 %; exigir 2 minutos seguidos la baja a ~0.5 %. Un modelo con 40 % de
   "alto" se detecta con ~98 % de probabilidad por minuto.
