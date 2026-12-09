@@ -4,6 +4,14 @@ Todos los cambios relevantes del proyecto se documentan en este archivo.
 Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y versionado
 [SemVer](https://semver.org/lang/es/).
 
+## [1.3.1](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.3.0...v1.3.1) (2026-12-09)
+
+
+### Documentación
+
+* agrega a Alexander Rodríguez Carreño como integrante del Grupo 2 ([#44](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/44)) ([f7be209](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/f7be2092b099a0c49fdfbec09e42284e8ff11e78))
+* versión final del informe con evidencia del hook de pre-calentamiento ([#42](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/issues/42)) ([e1331ee](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/commit/e1331ee1627dcdd3d637dfc65d760a335961624a))
+
 ## [1.3.0](https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-grupo-2/compare/v1.2.0...v1.3.0) (2026-12-08)
 
 
