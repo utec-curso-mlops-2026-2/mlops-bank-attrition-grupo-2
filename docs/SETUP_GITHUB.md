@@ -9,8 +9,8 @@ Conventional Commits y SemVer con release-please; justificación en el README §
 
 1. Creado desde <https://github.com/utec-curso-mlops-2026-2/mlops-bank-attrition-template>
    (**Use this template**), owner `utec-curso-mlops-2026-2`.
-2. Integrante activo: Max Houston Ramírez Martel (responsable técnico). El equipo original fue de
-   4 integrantes; 3 no participaron (ver comunicación con docentes).
+2. Integrantes: Max Houston Ramirez Martel (responsable técnico) y Alexander Rodríguez Carreño
+   (contribuidor, PR #28).
 3. Automatización: GitHub App `attrition-bot[bot]` instalada solo en este repo
    ([`infra/GITHUB_APP.md`](infra/GITHUB_APP.md)).
 

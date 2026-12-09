@@ -10,7 +10,7 @@ Bueno (75 %), En desarrollo (50 %), Insuficiente (25 %).
 
 | # | Criterio | Pts | Nivel estimado | Evidencia / brecha restante |
 |---|---|---|---|---|
-| 1 | Git / GitHub | 8 | Bueno-Excelente | PRs con Conventional Commits, squash, release-please (v1.0.0 -> v1.3.0), bot. Brecha: un responsable técnico revisa y mergea todo (un integrante más contribuyó con el PR #28); GitHub Free no permite *branch protection* en repos privados. |
+| 1 | Git / GitHub | 8 | Bueno-Excelente | PRs con Conventional Commits, squash, release-please (v1.0.0 -> v1.3.0), bot. Brecha: el responsable técnico revisa y mergea los PRs y no hubo *approve* formal de un segundo revisor; GitHub Free no permite *branch protection* en repos privados. |
 | 2 | Pipeline de entrenamiento | 10 | **Excelente** | 5 modelos, split 60/20/20, selección en valid, calibración, test intocable. |
 | 3 | Datos / Feature Store | 7 | Bueno | S3 `raw/<yyyymm>/` + SHA-256 en cada run. Feature Store implementado pero no desplegado (costo). |
 | 4 | MLflow tracking | 8 | **Excelente** | Tracking server remoto (EC2 + S3) usado por `train.yml` y el batch. |
@@ -24,7 +24,7 @@ Bueno (75 %), En desarrollo (50 %), Insuficiente (25 %).
 | 12 | Comunicación / negocio | 4 | Bueno-Excelente | Resumen ejecutivo e impacto; supuestos económicos sin validar con Finanzas. |
 | 13 | Demo funcional | 7 | n/a | Demo el 2026-12-10 (guion en `docs/demo/GUION_DEMO.md`). |
 | 14 | Calidad de exposición | 3 | n/a | Depende del expositor. |
-| 15 | Defensa individual | 5 | n/a | El integrante debe dominar todos los componentes. |
+| 15 | Defensa individual | 5 | n/a | Cada integrante debe dominar todos los componentes. |
 | B1 | Optuna en MLflow | 3 | **Excelente** | Runs anidados; mejora medida pero modesta (+0.0017 CV AUC y +0.0017 AUC valid). |
 | B2 | Reentrenamiento continuo | 4 | Bueno | `train.yml` (dispatch real, v2) + cron `RETRAIN_ENABLED` + promote. Falta una ejecución por schedule y el disparo por drift. |
 | B3 | Monitoreo automatizado | 3 | **Excelente** | Alarmas reales (correo de latencia, *rollback* por `lambda-errors`), simulación de drift. |
@@ -37,9 +37,7 @@ Conventional Commits validados en el título del PR, squash merge), release-plea
 v1.0.0 a v1.3.0) y etiquetado automático por scope. Desviación consciente: los lineamientos
 piden gitflow y se usa trunk-based (justificado en README §8 e informe §6). Equipo: Max Houston
 Ramirez Martel (responsable técnico) y Alexander Rodríguez Carreño (PR #28: split
-train/valid/test, calibración y métricas top 20 %); el original fue de 4 y 2 no participaron (ver
-comunicación con docentes); los PRs
-automatizados los abre `attrition-bot[bot]` y todos los revisa y mergea el responsable técnico.
+train/valid/test, calibración y métricas top 20 %); los PRs automatizados los abre `attrition-bot[bot]` y todos los revisa y mergea el responsable técnico.
 
 **2. Pipeline de entrenamiento.** Scripts modulares en `src/attrition`, cruce clientes +
 requerimientos, split estratificado train/valid/test 60/20/20, preprocesamiento ajustado solo en

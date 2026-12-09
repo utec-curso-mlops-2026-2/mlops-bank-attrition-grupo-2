@@ -2,8 +2,7 @@
 
 Objetivo (lineamientos §5.3): mostrar el flujo de punta a punta: **un PR que dispara el CI, el
 modelo en el Registry, el resultado del batch en S3 y una invocación al endpoint online**.
-Presenta Max Houston Ramírez Martel (único integrante activo; el equipo original fue de 4 y 3 no
-participaron, ver comunicación con docentes) y responde sobre cualquier componente.
+Presenta Max Houston Ramirez Martel (responsable técnico) y responde sobre cualquier componente.
 
 ## 0. Preparación (T-1 día y T-60 min)
 

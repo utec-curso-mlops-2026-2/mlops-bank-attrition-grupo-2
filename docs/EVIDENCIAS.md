@@ -15,7 +15,7 @@ no aplica (se indica el motivo).
 - [x] PR de `attrition-bot[bot]` (PR de release #9) mergeado por el responsable técnico. `c01_github_prs_release.png`
 - [x] Release SemVer generado por release-please (PR `chore: release x.y.z` + tags `v1.0.0` ... `v1.3.0`). *GitHub*
 - [ ] Un PR bloqueado por CI fallido (opcional, muy convincente). *GitHub*
-- [ ] Insights > Contributors: commits del integrante (el equipo original fue de 4; 3 no participaron, ver comunicación con docentes). *GitHub*
+- [ ] Insights > Contributors: commits de los integrantes (Max Houston Ramirez Martel y Alexander Rodríguez Carreño). *GitHub*
 - [x] `.gitignore` excluye datos, modelos, venv, credenciales (`git ls-files data outputs mlruns` vacío). *Local*
 
 ### 2. Pipeline de entrenamiento (10)

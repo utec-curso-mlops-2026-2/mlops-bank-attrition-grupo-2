@@ -456,7 +456,6 @@ cambio solo requiere modificar `MLFLOW_TRACKING_URI`, no el código.
 | Max Houston Ramirez Martel | Data Scientist y DevOps Engineer | Responsable técnico: desarrolla, revisa y mergea todos los PRs |
 | Alexander Rodríguez Carreño | Contribuidor (ML) | PR #28: split train/valid/test, calibración y métricas top 20 % |
 
-El equipo original fue de 4 integrantes; 2 no participaron (comunicado a los docentes).
 **attrition-bot[bot]** es una GitHub App con tres personalidades (Data Engineering, ML
 Engineering, MLOps) que abre PRs desde ramas `bot/<personalidad>/...` (p. ej. el PR de release
 #9); es un **agente de IA, no un integrante**: no aprueba ni mergea.

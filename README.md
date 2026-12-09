@@ -315,8 +315,6 @@ perder revisión ni trazabilidad (cada versión es un tag `vX.Y.Z` con su change
 | Max Houston Ramirez Martel | `@soyHouston256` | Data Scientist y DevOps Engineer | Responsable técnico: revisa, aprueba y mergea todos los PRs |
 | Alexander Rodríguez Carreño | `@alexrc1025` | Contribuidor (ML) | PR #28: split train/valid/test, calibración y métricas top 20 % |
 
-> El equipo original fue de 4 integrantes; 2 no participaron (ver comunicación con docentes).
-
 ### Agente de IA: attrition-bot[bot] (automatización, no integrante)
 
 Una GitHub App ([`docs/infra/GITHUB_APP.md`](docs/infra/GITHUB_APP.md)) que abre PRs con tres
